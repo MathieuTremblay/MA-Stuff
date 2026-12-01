@@ -92,6 +92,7 @@ struct RibbonSettings {
   float smooth = 0.45f;  // lazy brush: the stroke trails the finger and smooths its jitter
   float brush = 0.5f;    // faster strokes get thinner
   float taper = 0.5f;    // the tail narrows to a point
+  float paint = 0.7f;    // 0 = clean flat graphic .. painted (soft ragged edges, bristles, dry-brush fade)
 };
 struct GeometrySettings {
   int shape = SHAPE_MIX, rate = 3;

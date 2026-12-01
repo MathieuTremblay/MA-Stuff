@@ -373,6 +373,7 @@ void EffectParams(App& a) {
       Pct("Smoothing", &p.smooth);
       Pct("Brush (thinner when fast)", &p.brush);
       Pct("Taper", &p.taper);
+      Pct("Paint (0 = clean graphic)", &p.paint);
       Pct("Glow", &p.glow);
       if (ImGui::Button("RESET RIBBONS", ImVec2(-1, 40 * s))) p = RibbonSettings();
       break;

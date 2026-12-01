@@ -1098,7 +1098,9 @@ void selftestTouches(App& a, int frame, int fingers) {
   int local = frame % kStepFrames;
   for (int i = 0; i < kMaxTouches; ++i) {
     TouchSlot& s = a.touches[i];
-    s.active = i < fingers && !(i == 0 && local >= 70 && local < 82);  // exercise release / fade
+    static const int liftAt = std::getenv("TOUCHFX_SELFTEST_LIFT") ? std::atoi(std::getenv("TOUCHFX_SELFTEST_LIFT")) : -1;
+    if (liftAt >= 0) s.active = i < fingers && local < liftAt;  // test: every finger lifts at that frame and stays up
+    else s.active = i < fingers && !(i == 0 && local >= 70 && local < 82);  // exercise release / fade
     s.id = i + 1;
     float ph = i * 1.9f;
     s.pos = Vec2(0.5f + 0.3f * std::cos(t * (1.3f + i * 0.2f) + ph) * (i ? 1.f : 0.7f),

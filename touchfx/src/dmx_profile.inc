@@ -470,6 +470,7 @@ inline void dmx2SetParam(Look& l, int fx, int index, int v) {
         case 6: l.ribbons.smooth = t; break;
         case 7: l.ribbons.brush = t; break;
         case 8: l.ribbons.taper = t; break;
+        case 9: l.ribbons.paint = t; break;
         default: break;
       }
       break;
