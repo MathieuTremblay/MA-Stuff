@@ -1139,6 +1139,33 @@ void DmxTab(App& a) {
   Hint("Without lock, the last change wins: the panel stays usable and a DMX channel only takes over when its value "
        "changes. If the signal stops, TouchFX keeps the last look.");
 
+  SectionLabel("MEDIA FIXTURE (TouchFX Media)");
+  OnOff("MEDIA FIXTURE", &d.mediaOn);
+  if (d.mediaOn) {
+    Stepper("Media address", &d.mediaAddress, 1, 512);
+    int mlast = d.mediaAddress + kDmxMediaChannels - 1;
+    int a0 = d.address, a1 = d.address + foot - 1, m0 = d.mediaAddress, m1 = mlast;
+    if (mlast > 512) {
+      std::snprintf(buf, sizeof(buf), "Does not fit: %d channels from address %d would end at %d.", kDmxMediaChannels,
+                    d.mediaAddress, mlast);
+      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.45f, 0.4f, 1));
+      ImGui::TextWrapped("%s", buf);
+      ImGui::PopStyleColor();
+    } else if (m0 <= a1 && a0 <= m1) {
+      std::snprintf(buf, sizeof(buf), "Overlaps the TouchFX fixture (channels %d-%d): move it to %d or later.", a0, a1, a1 + 1);
+      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.45f, 0.4f, 1));
+      ImGui::TextWrapped("%s", buf);
+      ImGui::PopStyleColor();
+    } else {
+      std::snprintf(buf, sizeof(buf), "Uses channels %d-%d of the same universe. Patch the \"TouchFX Media\" fixture "
+                    "(gdtf folder) in mode Layer.", m0, m1);
+      Hint(buf);
+    }
+    Hint("Folder + Clip choose the clip (folder 1 = the first folder in the MEDIA window). The other channels at 0 "
+         "leave the clip's own settings; above 0 they override them live (nothing saved changes). See DMX-Media chart.");
+    if (a.dmxMediaActive && a.mediaOv.any()) Hint("DMX is overriding settings of the playing clip now.");
+  }
+
   SectionLabel("STATUS");
   if (d.protocol == DMXP_ARTNET) {
     std::string by = a.dmx.polledBy();

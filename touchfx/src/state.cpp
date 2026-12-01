@@ -63,7 +63,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CueList, name, endAction, cues)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(OutputSettings, width, height, fps, ndiEnabled, ndiName, ndiAdapter,
                                                 ndiAdapterLabel, spout, spoutName, alpha,
                                                 premultiplied)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(DmxSettings, protocol, sacnUniverse, artnetUniverse, address, mode, lock)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(DmxSettings, protocol, sacnUniverse, artnetUniverse, address, mode, lock,
+                                                mediaOn, mediaAddress)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ExternalSettings, enabled, display, fit, windowed, scale, scaleX, scaleY,
                                                 posX, posY, corners, maskL, maskR, maskT, maskB, maskSoft)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(TestPatternSettings, external, ndi, spout)
@@ -256,6 +257,7 @@ void sanitize(AppState& s) {
   clampRef(s.dmx.artnetUniverse, 0, 32767);
   clampRef(s.dmx.address, 1, 512);
   clampRef(s.dmx.mode, 0, 2);
+  clampRef(s.dmx.mediaAddress, 1, 512);
   clampRef(s.audio.points, 1, kMaxAutoPoints);
   clampRef(s.audio.range, 0, RANGE_COUNT - 1);
   clampRef(s.audio.rangeLo, 20.f, 16000.f);

@@ -23,6 +23,9 @@ from dmx_profile import (ADVANCED, BASIC, F, FX2, SLOT_START, choice_dmx_default
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 POLL = "--poll" in sys.argv  # also act like a console doing Art-Net discovery, and print TouchFX's reply
 V2 = "--v2" in sys.argv  # Full v2 at address 1 instead (a scripted sequence, see v2_frame)
+MEDIA = any(a.startswith("--media") for a in sys.argv)  # the TouchFX Media fixture at 101 (see media_frame)
+# --media=N holds step N (0..3) instead of cycling through them every 3 seconds
+MEDIA_HOLD = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--media=")), -1)
 TARGET = ARGS[0] if len(ARGS) > 0 else "127.0.0.1"
 DURATION = float(ARGS[1]) if len(ARGS) > 1 else 1e9
 SACN_UNIVERSE, ARTNET_UNIVERSE = 100, 99
@@ -155,6 +158,32 @@ def v2_frame(t):
     return f
 
 
+def media_frame(t):
+    """TouchFX Media at 101 (TouchFX in Basic at 1 only gets its dimmer up). Steps of 3 s, cycling (or --media=N):
+    0 folder 1 clip 1 as it is; 1 clip 2, scale 50 %, position X +40 %, hue +90;
+    2 clip 1 at 300 % speed, rotated 30 degrees, dimmer 50 %; 3 Control = Stop."""
+    from dmx_media_profile import layout as mlayout
+    frame = [0] * 512
+    put(frame, BASIC, 1, {"DIMMER": 255})  # the TouchFX fixture in Basic at 1: only its dimmer up
+    vals = {"DIMMER": 255, "FOLDER": 1, "CLIP": 1}
+    t = (MEDIA_HOLD * 3 + 1) if MEDIA_HOLD >= 0 else t % 12
+    if 3 <= t < 6:
+        vals.update({"CLIP": 2, "SCALE": 1 + int(0.5 / 4 * 65534), "POSX": 1 + int(0.7 * 65534), "HUE": 1 + int(270 / 360 * 254)})
+    elif 6 <= t < 9:
+        vals.update({"SPEED": 1 + int(3 / 4 * 65534), "ROTATION": 1 + int(210 / 360 * 65534), "DIMMER": 128})
+    elif 9 <= t < 12:
+        vals.update({"CONTROL": 60})
+    lay, _ = mlayout()
+    for c, off in lay:
+        v = int(vals.get(c[0], 0))
+        a = 100 + off
+        if c[2] == 2:
+            frame[a], frame[a + 1] = (v >> 8) & 255, v & 255
+        else:
+            frame[a] = v & 255
+    return frame
+
+
 def main():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     ps = poll_socket() if POLL else None
@@ -166,7 +195,9 @@ def main():
     while time.time() - t0 < DURATION:
         t = time.time() - t0
         frame = [0] * 512
-        if V2:
+        if MEDIA:
+            frame = media_frame(t)
+        elif V2:
             frame = v2_frame(t)
         else:
             put(frame, ADVANCED, 1, {

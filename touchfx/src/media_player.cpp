@@ -174,6 +174,7 @@ struct MediaPlayer::Deck {
   std::string id;
   bool live = false;   // the video input
   bool bad = false;    // cannot be read
+  bool waiting = false;  // the clip is still being converted: it starts once it is ready
   std::unique_ptr<Decoder> dec;
   int frames = 1, w = 0, h = 0;
   double fps = 30;
@@ -192,10 +193,17 @@ struct MediaPlayer::Deck {
 
 namespace {
 
-const ClipSettings* settingsOf(const MediaEnv& env, const std::string& id) {
-  if (id == kMediaLive) return &env.lib->liveSet;
-  const MediaClip* c = findClip(*env.lib, id);
-  return c ? &c->set : nullptr;
+// The settings a clip plays with: its own, with the DMX overrides on top.
+bool settingsOf(const MediaEnv& env, const std::string& id, ClipSettings& out) {
+  if (id == kMediaLive) {
+    out = env.lib->liveSet;
+  } else {
+    const MediaClip* c = findClip(*env.lib, id);
+    if (!c) return false;
+    out = c->set;
+  }
+  if (env.ov) env.ov->apply(out);
+  return true;
 }
 
 // Moves the play position along; returns the frame to show.
@@ -318,6 +326,7 @@ float MediaPlayer::livePosition() const { return position(cur_.get()); }
 float MediaPlayer::previewPosition() const { return position(pre_.get()); }
 
 std::string MediaPlayer::status() const {
+  if (cur_ && cur_->waiting) return "The clip is still being converted: it plays as soon as it is ready.";
   if (cur_ && cur_->bad) return "The clip cannot be played (file missing or damaged).";
   if (cur_ && cur_->dec) {
     std::string e = cur_->dec->error();
@@ -338,6 +347,7 @@ void MediaPlayer::startDeck(const MediaEnv& env, std::unique_ptr<Deck>& d, const
   std::string err;
   if (!c || c->status != CLIP_READY || !env.imp) {
     d->bad = true;
+    d->waiting = c && c->status == CLIP_CONVERTING;
     return;
   }
   d->dec = std::make_unique<Decoder>();
@@ -352,7 +362,8 @@ void MediaPlayer::startDeck(const MediaEnv& env, std::unique_ptr<Deck>& d, const
   d->fps = ix.fps;
   d->w = ix.width;
   d->h = ix.height;
-  const ClipSettings& s = c->set;
+  ClipSettings s;
+  settingsOf(env, id, s);
   int n = d->frames;
   int in = std::clamp(int(std::floor(s.in * (n - 1))), 0, std::max(0, n - 1));
   int out = std::clamp(int(std::ceil(s.out * (n - 1))), in, std::max(0, n - 1));
@@ -367,9 +378,8 @@ void MediaPlayer::startDeck(const MediaEnv& env, std::unique_ptr<Deck>& d, const
 
 void MediaPlayer::renderDeck(const MediaEnv& env, Deck& d, const Target& dst, float weight) {
   if (weight <= 0.001f || d.bad) return;
-  const ClipSettings* sp = settingsOf(env, d.id);
-  if (!sp) return;
-  const ClipSettings& s = *sp;
+  ClipSettings s;
+  if (!settingsOf(env, d.id, s)) return;
   if (d.ended && s.play == PLAY_ONCE_BLACK) return;  // played once: black (ONCE HOLD keeps the last frame)
   GLuint t0 = 0, t1 = 0;
   int fmt = 0, alphaTex = 0, flipY = 1;
@@ -474,12 +484,13 @@ void MediaPlayer::update(const MediaEnv& env, const std::string& clip, float dt,
     if (cur_ && !cur_->id.empty() && !cur_->live)
       saved_[cur_->id] = Saved{cur_->pos, cur_->dir, clock_};
     if (saved_.size() > 64) saved_.clear();
-    const ClipSettings* in = settingsOf(env, clip);
+    ClipSettings in;
+    bool hasIn = settingsOf(env, clip, in);
     int type = env.lib->transition;
     float dur = env.lib->transTime;
-    if (in && in->transition >= 0) {
-      type = in->transition;
-      dur = in->transTime;
+    if (hasIn && in.transition >= 0) {
+      type = in.transition;
+      dur = in.transTime;
     }
     if (snap_ || dur < 0.02f) type = MTRANS_CUT;
     old_ = std::move(cur_);
@@ -492,20 +503,24 @@ void MediaPlayer::update(const MediaEnv& env, const std::string& clip, float dt,
     snap_ = resume_ = false;
     if (!clip.empty()) logLine("Media: playing \"%s\"", clip == kMediaLive ? "LIVE input" : (findClip(*env.lib, clip) ? findClip(*env.lib, clip)->name.c_str() : clip.c_str()));
   }
+  if (cur_ && cur_->waiting) {  // chosen while converting: starts as soon as it is ready
+    const MediaClip* c = findClip(*env.lib, cur_->id);
+    if (!c || c->status != CLIP_CONVERTING) startDeck(env, cur_, liveId_, false);
+  }
   if (trans_ < 1.f) trans_ = std::min(1.f, trans_ + dt / std::max(0.02f, transDur_));
   if (trans_ >= 1.f) old_.reset();
 
   // ---- advance and decode ----
   for (Deck* d : {cur_.get(), old_.get()}) {
     if (!d || d->live || d->bad || !d->dec) continue;
-    const ClipSettings* s = settingsOf(env, d->id);
-    if (!s) continue;
+    ClipSettings s;
+    if (!settingsOf(env, d->id, s)) continue;
     if (d->pos < 0) {  // restart
       int n = d->frames;
-      d->pos = s->reverse ? std::ceil(s->out * (n - 1)) + 1 - 1e-6 : std::floor(s->in * (n - 1));
+      d->pos = s.reverse ? std::ceil(s.out * (n - 1)) + 1 - 1e-6 : std::floor(s.in * (n - 1));
       d->ended = false;
     }
-    int f = advance(*d, *s, env, dt);
+    int f = advance(*d, s, env, dt);
     if (render) {
       d->dec->request(f);
       upload(*d);
@@ -527,23 +542,25 @@ void MediaPlayer::update(const MediaEnv& env, const std::string& clip, float dt,
       wNew = t;
     }
   }
-  if (old_) renderDeck(env, *old_, out_, wOld);
-  if (cur_) renderDeck(env, *cur_, out_, wNew);
+  float g = std::clamp(env.gain, 0.f, 1.f);  // the media layer's level (DMX dimmer)
+  if (old_) renderDeck(env, *old_, out_, wOld * g);
+  if (cur_) renderDeck(env, *cur_, out_, wNew * g);
 }
 
 void MediaPlayer::updatePreview(const MediaEnv& env, const std::string& clip, float dt, int w, int h) {
-  if (!pre_ || pre_->id != clip) startDeck(env, pre_, clip, false);
+  bool ready = pre_ && pre_->waiting && (!findClip(*env.lib, clip) || findClip(*env.lib, clip)->status != CLIP_CONVERTING);
+  if (!pre_ || pre_->id != clip || ready) startDeck(env, pre_, clip, false);
   if (clip.empty()) return;
   if (prev_.w != w || prev_.h != h) prev_.create(std::max(16, w), std::max(16, h), GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
   if (!pre_->live && !pre_->bad && pre_->dec) {
-    const ClipSettings* s = settingsOf(env, clip);
-    if (s) {
+    ClipSettings s;
+    if (settingsOf(env, clip, s)) {
       if (pre_->pos < 0) pre_->pos = 0;
       if (pre_->ended) {  // the preview keeps looping so you can adjust things
         pre_->ended = false;
-        pre_->pos = s->reverse ? std::ceil(s->out * (pre_->frames - 1)) : std::floor(s->in * (pre_->frames - 1));
+        pre_->pos = s.reverse ? std::ceil(s.out * (pre_->frames - 1)) : std::floor(s.in * (pre_->frames - 1));
       }
-      int f = advance(*pre_, *s, env, dt);
+      int f = advance(*pre_, s, env, dt);
       pre_->dec->request(f);
       upload(*pre_);
     }
@@ -552,4 +569,33 @@ void MediaPlayer::updatePreview(const MediaEnv& env, const std::string& clip, fl
   glClearColor(0, 0, 0, 1);
   glClear(GL_COLOR_BUFFER_BIT);
   renderDeck(env, *pre_, prev_, 1.f);
+}
+
+bool ClipOverride::any() const {
+  return play >= 0 || speed >= 0 || reverse >= 0 || beats >= 0 || in >= 0 || out >= 0 || transition >= 0 ||
+         transTime >= 0 || scale >= 0 || scaleX >= 0 || scaleY >= 0 || posX > -98 || posY > -98 || rotation > -998 ||
+         gamma >= 0 || hue > -998 || saturation >= 0 || blur >= 0;
+}
+
+void ClipOverride::apply(ClipSettings& s) const {
+  if (play >= 0) s.play = play;
+  if (speed >= 0) s.speed = speed;
+  if (reverse >= 0) s.reverse = reverse == 1;
+  if (beats == 0) s.beatSync = false;
+  else if (beats > 0) s.beatSync = true, s.beats = beats;
+  if (in >= 0) s.in = in;
+  if (out >= 0) s.out = out;
+  if (s.out < s.in) s.out = s.in;
+  if (transition >= 0) s.transition = transition;
+  if (transTime >= 0) s.transTime = transTime;
+  if (scale >= 0) s.scale = std::max(0.01f, scale);
+  if (scaleX >= 0) s.scaleX = std::max(0.01f, scaleX);
+  if (scaleY >= 0) s.scaleY = std::max(0.01f, scaleY);
+  if (posX > -98) s.posX = posX;
+  if (posY > -98) s.posY = posY;
+  if (rotation > -998) s.rotation = rotation;
+  if (gamma >= 0) s.gamma = std::max(0.05f, gamma);
+  if (hue > -998) s.hue = hue;
+  if (saturation >= 0) s.saturation = saturation;
+  if (blur >= 0) s.blur = blur;
 }

@@ -258,6 +258,28 @@ void closeShow(App& a) {
   a.st.showMode = false;
 }
 
+void playMediaClip(App& a, const std::string& id) {
+  Look& l = a.st.look;
+  if (l.mediaClip == id) {
+    a.media.restart();
+    return;
+  }
+  l.mediaClip = id;
+  bool front = l.effect == FX_VIDEO && l.video.source == VIDSRC_MEDIA;
+  BgLayer& bg = l.bg;
+  bool back = bg.on && bg.effect == FX_VIDEO && bg.fx.video.source == VIDSRC_MEDIA;
+  if (!front && !back) {
+    bg.on = true;
+    bg.effect = FX_VIDEO;
+    bg.fx.video.mode = VID_CLEAN;
+    bg.fx.video.alwaysOn = true;
+    bg.fx.video.source = VIDSRC_MEDIA;
+    bg.fx.video.level = 0.8f;  // 1:1
+    bg.level = 1.f;
+    bg.blend = BLEND_BEHIND;  // the effects you play go over the clip
+  }
+}
+
 namespace {
 
 constexpr int64_t kMouseTouchId = -1000;
@@ -416,6 +438,8 @@ void renderMediaWindow(App& a, float dt) {
   // the preview monitor (GL work, in the shared context)
   {
     MediaEnv env = mediaEnv(a);
+    env.ov = nullptr;  // the preview shows the clip's own settings (what you edit)
+    env.gain = 1.f;
     int pw = std::min(960, std::max(160, a.out.w / 2));
     int ph = std::max(90, pw * a.out.h / std::max(1, a.out.w));
     a.media.updatePreview(env, a.mediaSelected, dt, pw, ph);
@@ -640,8 +664,11 @@ std::unique_ptr<Effect> makeEffect(int id) {
 void buildBgEmitters(App& a, float dt);
 
 // Renders the background layer into a.bgScene. Returns false when it is off (fully faded out).
+
 MediaEnv mediaEnv(App& a) {
   MediaEnv e;
+  e.ov = &a.mediaOv;
+  e.gain = a.mediaDim;
   e.lib = &a.st.media;
   e.imp = &a.importer;
   e.beat = a.tempo.beat;
@@ -1109,6 +1136,8 @@ const SelftestStep kSteps[] = {
     {FX_PARTICLES, 0, MIRROR_LR, 2, 2, false, 0, -1, BLEND_ADD, COLOR_GRADIENT, 0, 1},
     {FX_VIDEO, VID_LIQUID, MIRROR_OFF, 0, 2, false, 0, -1, BLEND_ADD, COLOR_GRADIENT, 0, 2},
     {FX_SPARKLES, 0, MIRROR_OFF, 1, 1, false, 0, -1, BLEND_ADD, COLOR_GRADIENT, 0, 3},
+    // 0.9.6: the TouchFX Media fixture (run tools/dmx_test_sender.py --media alongside)
+    {FX_PARTICLES, 0, MIRROR_OFF, 2, 1, false, 0, -1, BLEND_ADD, COLOR_GRADIENT, 0, 4},
 };
 constexpr int kStepFrames = 120;
 constexpr int kNumSteps = int(sizeof(kSteps) / sizeof(kSteps[0]));
@@ -1357,9 +1386,15 @@ int main(int argc, char** argv) {
     if (a.selftest) {
       if (frame < fxFrames) {
         const SelftestStep& sp = kSteps[frame / kStepFrames];
-        a.st.dmx.protocol = sp.dmx == 1 ? 1 : (sp.dmx == 2 ? 2 : 0);
+        a.st.dmx.protocol = sp.dmx == 1 ? 1 : (sp.dmx == 2 ? 2 : (sp.media == 4 ? 1 : 0));
         a.st.dmx.mode = sp.dmx == 2 ? 0 : 1;
         a.st.dmx.address = sp.dmx == 2 ? 101 : 1;
+        a.st.dmx.mediaOn = sp.media == 4;
+        if (sp.media == 4) {  // TouchFX in Basic at 1 (only its dimmer is sent), TouchFX Media at 101
+          a.st.dmx.mode = 0;
+          a.st.dmx.mediaAddress = 101;
+          a.st.dmx.sacnUniverse = 100;
+        }
         if (frame % kStepFrames == 0 && sp.dmx) a.st.look = Look();  // start from defaults, DMX drives the rest
         if (!sp.dmx) {
           a.st.look.effect = sp.effect;
@@ -1397,7 +1432,7 @@ int main(int argc, char** argv) {
           a.st.look.bg.fx.video.mode = VID_LIQUID;
         }
         a.st.look.video.source = VIDSRC_INPUT;
-        a.st.look.mediaClip.clear();
+        if (sp.media != 4) a.st.look.mediaClip.clear();  // 4: the DMX media fixture chooses
         if (sp.media) {
           std::vector<std::string> ids;
           for (const MediaGroup& g : a.st.media.groups)
@@ -1416,7 +1451,7 @@ int main(int argc, char** argv) {
             a.st.look.video.source = VIDSRC_MEDIA;
           }
           int local = frame % kStepFrames;
-          if (!ids.empty()) a.st.look.mediaClip = ids[0];
+          if (!ids.empty() && sp.media != 4) a.st.look.mediaClip = ids[0];  // 4: DMX chooses
           if (sp.media == 3 && ids.size() > 1 && local >= 30) {
             a.st.look.mediaClip = ids[1];
             ClipSettings& k = findClip(a.st.media, ids[1])->set;

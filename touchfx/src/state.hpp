@@ -316,6 +316,9 @@ struct DmxSettings {
   int address = 1;           // 1..512
   int mode = 1;              // 0 Basic, 1 Advanced
   bool lock = false;         // DMX always wins over the panel
+  // TouchFX Media: the media server's own fixture (same universe, its own address)
+  bool mediaOn = false;
+  int mediaAddress = 101;    // 1..512
 };
 
 enum VideoSourceType { VSRC_OFF, VSRC_NDI, VSRC_CAPTURE, VSRC_SPOUT, VSRC_DECKLINK, VSRC_AJA, VSRC_TEST, VSRC_COUNT };

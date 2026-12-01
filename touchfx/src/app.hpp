@@ -129,6 +129,12 @@ struct App {
   int dmxRunProtocol = -1, dmxRunUniverse = -1;
   bool dmxActive = false;     // data has been received (TouchFX holds the last look if it stops)
   bool dmxPrimed = false;
+  // TouchFX Media fixture
+  ClipOverride mediaOv;  // live overrides of the playing clip's settings
+  float mediaDim = 1;    // the media layer's level
+  int dmxMediaLast[32] = {};
+  int dmxMediaTrig = -1;
+  bool dmxMediaPrimed = false, dmxMediaActive = false;
   int dmxLast[64] = {};
   int dmxLast2[128] = {};      // Full v2
   int dmxTrig[2] = {-1, -1};  // Full v2 trigger channels: range they are in
@@ -240,7 +246,11 @@ void closeShow(App& a);  // save and go back to the launcher
 void saveShowNow(App& a);
 void applyDmx(App& a, float dt);
 void requestClear(App& a);  // CLEAR button / key
+// Plays a clip on the media layer (puts the media on the BACK layer if nothing shows it yet); the playing clip
+// again = restart.
+void playMediaClip(App& a, const std::string& id);
 int dmxFootprint(int mode);
+constexpr int kDmxMediaChannels = 31;  // TouchFX Media fixture (tools/dmx_media_profile.py)
 void rebuildFonts(App& a, float scale);
 namespace ui {
 void MediaWindowUI(App& a);

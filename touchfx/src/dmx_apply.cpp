@@ -6,10 +6,13 @@
 #include "app.hpp"
 #include "cues.hpp"
 #include "dmx_profile.inc"
+#include "dmx_media.inc"
 #include "log.hpp"
 
 static_assert(DMX_FN_COUNT <= 64, "App::dmxLast is too small");
 static_assert(D2_COUNT <= 128, "App::dmxLast2 is too small");
+static_assert(DM_COUNT <= 32, "App::dmxMediaLast is too small");
+static_assert(kDmxMediaFootprint == kDmxMediaChannels, "update kDmxMediaChannels in app.hpp");
 
 namespace {
 
@@ -264,6 +267,99 @@ void applyV2(App& a, float dt) {
   else a.dmxStrobePhase = 0;
 }
 
+// ---- TouchFX Media (the media server's own fixture) -------------------------------------------------------
+// Value channels at 0 leave the clip's own setting; above 0 they override it live (nothing saved changes).
+void resetMediaDmx(App& a) {
+  a.mediaOv = ClipOverride();
+  a.mediaDim = 1.f;
+  a.dmxMediaPrimed = false;
+  a.dmxMediaActive = false;
+  a.dmxMediaTrig = -1;
+}
+
+void applyMediaDmx(App& a) {
+  const DmxSettings& d = a.st.dmx;
+  if (!d.mediaOn) {
+    if (a.dmxMediaActive) resetMediaDmx(a);
+    return;
+  }
+  int vals[DM_COUNT] = {};
+  bool present[DM_COUNT] = {};
+  for (const DmxMediaChannel& c : kDmxMedia) {
+    int addr = d.mediaAddress - 1 + c.offset;
+    if (addr + c.bytes > 512) continue;  // footprint runs past the end of the universe
+    vals[c.fn] = c.bytes == 2 ? (a.dmxFrame[addr] << 8) | a.dmxFrame[addr + 1] : a.dmxFrame[addr];
+    present[c.fn] = true;
+  }
+  a.dmxMediaActive = true;
+  auto changed = [&](int f) { return present[f] && (d.lock || !a.dmxMediaPrimed || vals[f] != a.dmxMediaLast[f]); };
+  // choices: 0-9 / 250-255 = the clip's own (-1), else the slot
+  auto choice = [&](int f, int n) {
+    if (!present[f]) return -1;
+    int v = vals[f];
+    if (v < 10 || v > 249) return -1;
+    int size = 240 / n;
+    return std::min(n - 1, (v - 10) / size);
+  };
+  auto v16 = [&](int f, float lo, float hi) {  // 0 = own (-1 marker returned as NaN-free sentinel by caller)
+    return lo + (vals[f] - 1) / 65534.f * (hi - lo);
+  };
+  auto v8 = [&](int f, float lo, float hi) { return lo + (vals[f] - 1) / 254.f * (hi - lo); };
+  auto on = [&](int f) { return present[f] && vals[f] > 0; };
+
+  // ---- continuous: the layer level and the live overrides ----
+  a.mediaDim = present[DM_DIMMER] ? vals[DM_DIMMER] / 255.f : 1.f;
+  ClipOverride o;
+  o.play = choice(DM_PLAYMODE, PLAY_COUNT);
+  if (on(DM_SPEED)) o.speed = v16(DM_SPEED, 0.f, 4.f);
+  o.reverse = choice(DM_REVERSE, 2);
+  int bs = choice(DM_BEATSYNC, 8);
+  o.beats = bs < 0 ? -1 : (bs == 0 ? 0 : kBeatChoices[bs - 1]);
+  if (on(DM_IN)) o.in = v16(DM_IN, 0.f, 1.f);
+  if (on(DM_OUT)) o.out = v16(DM_OUT, 0.f, 1.f);
+  o.transition = choice(DM_TRANSITION, MTRANS_COUNT);
+  if (on(DM_TRANSTIME)) o.transTime = v8(DM_TRANSTIME, 0.f, 10.f);
+  if (on(DM_SCALE)) o.scale = v16(DM_SCALE, 0.f, 4.f);
+  if (on(DM_SCALEX)) o.scaleX = v16(DM_SCALEX, 0.f, 4.f);
+  if (on(DM_SCALEY)) o.scaleY = v16(DM_SCALEY, 0.f, 4.f);
+  if (on(DM_POSX)) o.posX = v16(DM_POSX, -1.f, 1.f);
+  if (on(DM_POSY)) o.posY = v16(DM_POSY, -1.f, 1.f);
+  if (on(DM_ROTATION)) o.rotation = v16(DM_ROTATION, -180.f, 180.f);
+  if (on(DM_GAMMA)) {  // the middle (128) = 1.0
+    float t = (vals[DM_GAMMA] - 1) / 254.f;
+    o.gamma = t < 0.5f ? 0.2f + 0.8f * t * 2.f : 1.f + 2.f * (t - 0.5f) * 2.f;
+  }
+  if (on(DM_HUE)) o.hue = v8(DM_HUE, -180.f, 180.f);
+  if (on(DM_SATURATION)) o.saturation = v8(DM_SATURATION, 0.f, 2.f);
+  if (on(DM_BLUR)) o.blur = v8(DM_BLUR, 0.f, 1.f);
+  a.mediaOv = o;
+
+  // ---- folder + clip: what the console says when DMX starts, then last change wins (the touch screen can choose
+  //      clips until the console changes Folder or Clip again) ----
+  const MediaLibrary& m = a.st.media;
+  if ((changed(DM_FOLDER) || changed(DM_CLIP)) && vals[DM_FOLDER] >= 1 && vals[DM_CLIP] >= 1) {
+    int f = vals[DM_FOLDER] - 1, c = vals[DM_CLIP] - 1;
+    if (f < int(m.groups.size()) && c < int(m.groups[size_t(f)].clips.size())) {
+      const std::string& id = m.groups[size_t(f)].clips[size_t(c)].id;
+      if (a.st.look.mediaClip != id) playMediaClip(a, id);
+    } else {
+      logLine("DMX media: there is no clip %d in folder %d", c + 1, f + 1);
+    }
+  }
+  // ---- control: fires once when entering a range ----
+  int cr = present[DM_CONTROL] ? trigRange(vals[DM_CONTROL], 3) : -1;
+  if (cr != a.dmxMediaTrig && cr >= 0 && a.dmxMediaPrimed) {
+    switch (cr) {
+      case 0: a.media.restart(); break;
+      case 1: a.st.look.mediaClip.clear(); break;
+      default: playMediaClip(a, kMediaLive); break;
+    }
+  }
+  a.dmxMediaTrig = cr;
+  for (int i = 0; i < DM_COUNT && i < 32; ++i) a.dmxMediaLast[i] = vals[i];
+  a.dmxMediaPrimed = true;
+}
+
 }  // namespace
 
 void applyDmx(App& a, float dt) {
@@ -302,9 +398,11 @@ void applyDmx(App& a, float dt) {
   if (protocol == DMXP_OFF || !a.dmx.snapshot(a.dmxFrame)) {
     reset();
     a.dmxPrimed = false;
+    if (a.dmxMediaActive) resetMediaDmx(a);
     return;
   }
   a.dmxActive = true;  // keeps the last received values if the console goes quiet
+  applyMediaDmx(a);
   if (d.mode == 2) {
     applyV2(a, dt);
     return;

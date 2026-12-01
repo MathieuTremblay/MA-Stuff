@@ -221,6 +221,26 @@ With **Art-Net**, TouchFX answers the console's Art-Net polls, so it appears in 
 tab shows which console has seen it. Channel chart: [`docs/DMX.md`](docs/DMX.md). *Last change wins* between console and panel; **DMX LOCK** makes the
 console the only master. No console at hand? `python3 tools/dmx_test_sender.py <TouchFX-PC-IP>` sends test DMX (add `--v2` for a scripted Full v2 sequence).
 
+#### TouchFX Media fixture (the media layer from the console)
+
+A second fixture, like a media server layer: import `gdtf/TouchFX@TouchFX_Media.gdtf` and patch **TouchFX Media**
+(mode *Layer*, 31 ch) in the **same universe**, by default at **address 101**. Turn it on in *SETTINGS → DMX →
+MEDIA FIXTURE* (the address is set there too; TouchFX warns if it overlaps the main fixture).
+
+- **Dimmer** = the media layer's level. **Folder** + **Clip** (1 = first folder / first clip, as shown in the MEDIA
+  window) choose what plays; it plays on the media layer (the BACK layer is set up for it if needed). Last change wins:
+  the touch screen can still pick clips until the console changes Folder or Clip again.
+- **Control**: restart the clip, stop (nothing playing), or the live video input. It fires when the value changes,
+  not when DMX starts.
+- **Play mode, speed (16 bit), reverse, beat sync, In / Out, transition + time, scale, scale X / Y, position X / Y,
+  rotation (16 bit), gamma, hue, saturation, blur** override the playing clip's own settings **live**: nothing saved
+  with the clip changes, and **0 (or 0-9 on choice channels) = the clip's own setting**. The MEDIA window shows when
+  DMX is overriding.
+- A clip chosen while it is still being converted starts as soon as it is ready.
+
+Channel chart: [`docs/DMX-Media.md`](docs/DMX-Media.md). Test without a console:
+`python3 tools/dmx_test_sender.py <TouchFX-PC-IP> --media` (cycles clips, scale/position/hue, speed/rotation/dimmer, stop).
+
 The header also shows the **clock**, and **CPU / GPU / RAM** usage (GPU = Windows' 3D engine load, like Task Manager).
 
 ### Audio reactive

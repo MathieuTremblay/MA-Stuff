@@ -270,28 +270,8 @@ void folderIcon(ImDrawList* dl, ImVec2 p, ImVec2 sz, float s) {
   dl->AddRectFilled(ImVec2(p.x, p.y + tabH * 2.2f), ImVec2(p.x + sz.x, p.y + sz.y), c2, 4 * s);
 }
 
-// Plays a clip: on the media layer (the BACK layer becomes VIDEO on MEDIA if nothing shows the media yet).
-void goLive(App& a, const std::string& id) {
-  Look& l = a.st.look;
-  if (l.mediaClip == id) {
-    a.media.restart();
-    return;
-  }
-  l.mediaClip = id;
-  bool front = l.effect == FX_VIDEO && l.video.source == VIDSRC_MEDIA;
-  BgLayer& bg = l.bg;
-  bool back = bg.on && bg.effect == FX_VIDEO && bg.fx.video.source == VIDSRC_MEDIA;
-  if (!front && !back) {
-    bg.on = true;
-    bg.effect = FX_VIDEO;
-    bg.fx.video.mode = VID_CLEAN;
-    bg.fx.video.alwaysOn = true;
-    bg.fx.video.source = VIDSRC_MEDIA;
-    bg.fx.video.level = 0.8f;  // 1:1
-    bg.level = 1.f;
-    bg.blend = BLEND_BEHIND;  // the effects you play go over the clip
-  }
-}
+// Plays a clip on the media layer (the BACK layer becomes VIDEO on MEDIA if nothing shows the media yet).
+void goLive(App& a, const std::string& id) { playMediaClip(a, id); }
 
 // ---- dragged borders ----
 // A vertical bar between two side-by-side areas: drag sideways. frac = left area / total.
@@ -916,6 +896,11 @@ void Monitors(App& a, float h) {
   if (!st.empty()) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.5f, 0.4f, 1));
     ImGui::TextWrapped("%s", st.c_str());
+    ImGui::PopStyleColor();
+  } else if (a.dmxMediaActive && (a.mediaOv.any() || a.mediaDim < 0.999f)) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.7f, 0.3f, 1));
+    ImGui::TextWrapped("DMX (TouchFX Media fixture) is overriding the playing clip live%s.",
+                       a.mediaDim < 0.999f ? ", and dimming the layer" : "");
     ImGui::PopStyleColor();
   } else if (!shown && !l.mediaClip.empty()) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.7f, 0.3f, 1));

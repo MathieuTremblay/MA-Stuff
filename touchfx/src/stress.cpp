@@ -664,6 +664,8 @@ void stressTick(App& a, float dt, float frameSeconds) {
   if (g.elapsed >= g.nextDmx && a.st.dmx.protocol != DMXP_OFF && a.st.dmxAdapter.empty()) {
     g.dmxUntil = g.elapsed + rnd(10.f, 20.f);
     a.st.dmx.mode = chance(0.6f) ? 2 : irnd(0, 1);  // mostly the Full v2 profile
+    a.st.dmx.mediaOn = chance(0.6f);                 // the TouchFX Media fixture too, anywhere in the universe
+    a.st.dmx.mediaAddress = chance(0.5f) ? 101 : irnd(1, 512);
     g.nextDmx = g.elapsed + rnd(25.f, 60.f);
     count("DMX flood");
   }

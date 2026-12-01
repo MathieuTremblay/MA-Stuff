@@ -12,6 +12,23 @@
 
 class MediaImporter;
 
+// DMX on the media layer (TouchFX Media fixture): settings that override the playing clip's own while set.
+// Nothing saved with a clip changes (a live override).
+struct ClipOverride {
+  int play = -1;           // -1 = the clip's own
+  float speed = -1;        // < 0 = own
+  int reverse = -1;        // -1 own, 0 forward, 1 reverse
+  int beats = -1;          // -1 own, 0 beat sync off, else the number of beats
+  float in = -1, out = -1;
+  int transition = -1;
+  float transTime = -1;
+  float scale = -1, scaleX = -1, scaleY = -1;
+  float posX = -99, posY = -99, rotation = -999;
+  float gamma = -1, hue = -999, saturation = -1, blur = -1;
+  bool any() const;
+  void apply(ClipSettings& s) const;
+};
+
 struct MediaEnv {
   const MediaLibrary* lib = nullptr;
   const MediaImporter* imp = nullptr;
@@ -20,6 +37,8 @@ struct MediaEnv {
   GLuint liveTex = 0;  // the video input (for the LIVE slot)
   int liveW = 0, liveH = 0;
   float liveLevel = 0;
+  const ClipOverride* ov = nullptr;  // DMX overrides (live, not saved)
+  float gain = 1;                    // the media layer's level (DMX dimmer)
 };
 
 class MediaPlayer {
