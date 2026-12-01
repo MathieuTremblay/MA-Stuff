@@ -271,7 +271,7 @@ void mediaAction(App& a) {
   std::vector<std::string> ids = {"", kMediaLive};
   for (const MediaGroup& g : m.groups)
     for (const MediaClip& c : g.clips) ids.push_back(c.id);
-  switch (irnd(0, 9)) {
+  switch (irnd(0, 10)) {
     case 0: case 1: case 2:
       l.mediaClip = ids[size_t(irnd(0, int(ids.size()) - 1))];
       count("media clip");
@@ -309,6 +309,27 @@ void mediaAction(App& a) {
         default: k->transition = irnd(-1, MTRANS_COUNT - 1); k->transTime = rnd() * 2.f; break;
       }
       count("media settings");
+      break;
+    }
+    case 10: {  // the external screen's geometry and the test pattern
+      ExternalSettings& e = a.st.external;
+      e.enabled = true;
+      e.windowed = true;
+      for (float& v : e.corners) v += (rnd() - 0.5f) * 0.1f;
+      if (chance(0.2f)) e.corners = ExternalSettings().corners;
+      e.scale = 0.3f + rnd() * 1.5f;
+      e.posX = rnd() - 0.5f;
+      e.maskL = rnd() * 0.3f;
+      e.maskT = rnd() * 0.3f;
+      e.maskSoft = rnd();
+      e.fit = irnd(0, FIT_COUNT - 1);
+      e.guides = chance(0.3f);
+      a.patternOn = chance(0.4f);
+      a.st.pattern.external = chance(0.7f);
+      a.st.pattern.ndi = chance(0.5f);
+      a.st.pattern.spout = chance(0.3f);
+      if (a.mediaWin) ui::MediaShowOutputPage(chance(0.5f));
+      count("output geometry / pattern");
       break;
     }
     case 7:

@@ -32,6 +32,11 @@ bool presentInit();
 // sharpW / sharpH: the texture size, for a sharp bicubic upscale (0 = plain bilinear)
 void presentTexture(GLuint tex, float u0, float v0, float u1, float v1, bool multiplyAlpha, int sharpW = 0, int sharpH = 0);
 
+// External screen / projector: placement, keystone, soft edges, guides, sharp upscale (current viewport).
+bool presentGeomInit();
+void presentGeom(GLuint tex, int srcW, int srcH, int dstW, int dstH, const ExternalSettings& e, bool multiplyAlpha,
+                 bool guides);
+
 // Background layer: combines the front and background layers (outputs of Post, premultiplied) into out.
 bool compositeInit();
 void compositeLayers(const Target& front, const Target& back, const Target& out, int blend, bool alpha,

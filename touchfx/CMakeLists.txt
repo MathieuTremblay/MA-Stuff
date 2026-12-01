@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(TouchFX VERSION 0.9.4.3 LANGUAGES C CXX)
+project(TouchFX VERSION 0.9.5 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -108,6 +108,7 @@ add_executable(TouchFX WIN32
   src/process.cpp
   src/media_lib.cpp
   src/media_player.cpp
+  src/testpattern.cpp
   src/cues.cpp
   src/log.cpp
   src/netif.cpp

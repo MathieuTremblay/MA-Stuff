@@ -278,6 +278,18 @@ struct ExternalSettings {
   int display = 1;
   int fit = FIT_FIT;
   bool windowed = false;  // a movable window instead of fullscreen (handy with one screen)
+  // geometry for this screen / projector (NDI and Spout stay clean)
+  float scale = 1.f, scaleX = 1.f, scaleY = 1.f;
+  float posX = 0.f, posY = 0.f;  // -1..1 from the centre
+  // keystone: where the picture's corners go on the screen (0..1, y up): bottom left, bottom right, top right, top left
+  std::vector<float> corners = {0.f, 0.f, 1.f, 0.f, 1.f, 1.f, 0.f, 1.f};
+  float maskL = 0.f, maskR = 0.f, maskT = 0.f, maskB = 0.f;  // dark edges (fraction of the picture)
+  float maskSoft = 0.5f;                                    // 0 = hard cut .. 1 = a soft fade over the whole edge
+  bool guides = false;                                      // alignment grid on the screen (while adjusting)
+};
+// Test pattern: which outputs show it (it is switched on in the MEDIA window's OUTPUT page; never saved on)
+struct TestPatternSettings {
+  bool external = true, ndi = false, spout = false;
 };
 
 struct AudioSettings {
@@ -391,6 +403,7 @@ struct AppState {
   int activeList = 0;
   OutputSettings output;
   ExternalSettings external;
+  TestPatternSettings pattern;
   LayoutSettings layout;
   AudioSettings audio;
   VideoInSettings videoIn;

@@ -69,6 +69,10 @@ struct MediaUi {
   bool importOpen = false, importShown = false;
   int importDest = 0;
   std::string importMsg;
+  // the OUTPUT page
+  int page = 0;  // 0 clips, 1 output
+  int corner = 3, dragCorner = -1;
+  bool fine = true;
 } g_m;
 
 std::string u8(const fs::path& p) { return p.u8string(); }
@@ -1116,6 +1120,154 @@ void Settings(App& a, float h) {
 
 }  // namespace
 
+// =====================================================================================================
+// OUTPUT: the external screen / projector - placement, keystone, edges, test pattern
+void OutputPage(App& a, float H) {
+  float s = S();
+  ExternalSettings& e = a.st.external;
+  const ExternalSettings D;
+  float W = ImGui::GetContentRegionAvail().x, sp = ImGui::GetStyle().ItemSpacing.x;
+  float leftW = W * 0.6f;
+  // ---- left: the screen, with the four corners to drag ----
+  BeginPanel("##outleft", ImVec2(leftW, H), kPanMon);
+  {
+    ImGui::TextColored(kAccent, "EXTERNAL SCREEN / PROJECTOR");
+    ImGui::SameLine();
+    if (!e.enabled) {
+      ImGui::TextColored(ImVec4(1, 0.6f, 0.3f, 1), "  (off)");
+      ImGui::SameLine();
+      if (Toggle("TURN IT ON", false, ImVec2(160 * s, 34 * s), kGo)) e.enabled = true;
+    } else {
+      ImGui::TextColored(kTextDim, "  display %d, %d x %d%s", e.display + 1, a.extScreenW, a.extScreenH, e.windowed ? " (window)" : "");
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
+    ImGui::TextWrapped("Drag the corners to fit the picture to the screen (keystone). Only this screen changes: NDI and "
+                       "Spout stay clean.");
+    ImGui::PopStyleColor();
+    float avW = ImGui::GetContentRegionAvail().x, avH = ImGui::GetContentRegionAvail().y - 150 * s;
+    float pa = float(a.extPreview.w) / std::max(1, a.extPreview.h);
+    if (a.extPreview.w <= 0) pa = 16.f / 9.f;
+    // a margin around the picture so corners can be dragged outside it a little
+    float pw = std::min(avW * 0.86f, avH * 0.86f * pa), ph = pw / pa;
+    ImVec2 p0 = ImGui::GetCursorScreenPos();
+    ImVec2 area(avW, ph / 0.86f);
+    ImVec2 o(p0.x + (avW - pw) * 0.5f, p0.y + (area.y - ph) * 0.5f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(o, ImVec2(o.x + pw, o.y + ph), IM_COL32(0, 0, 0, 255));
+    if (a.extPreview.tex) dl->AddImage((ImTextureID)(intptr_t)a.extPreview.tex, o, ImVec2(o.x + pw, o.y + ph), ImVec2(0, 1), ImVec2(1, 0));
+    dl->AddRect(o, ImVec2(o.x + pw, o.y + ph), IM_COL32(120, 120, 140, 255));
+    auto toScreen = [&](int k) { return ImVec2(o.x + e.corners[size_t(k * 2)] * pw, o.y + (1.f - e.corners[size_t(k * 2 + 1)]) * ph); };
+    ImGui::InvisibleButton("##keystone", area);
+    ImGuiIO& io = ImGui::GetIO();
+    if (ImGui::IsItemActivated()) {
+      g_m.dragCorner = -1;
+      float best = 70 * s;
+      for (int k = 0; k < 4; ++k) {
+        ImVec2 c = toScreen(k);
+        float d = std::hypot(io.MousePos.x - c.x, io.MousePos.y - c.y);
+        if (d < best) best = d, g_m.dragCorner = k;
+      }
+      if (g_m.dragCorner >= 0) g_m.corner = g_m.dragCorner;
+    }
+    if (ImGui::IsItemActive() && g_m.dragCorner >= 0) {
+      e.corners[size_t(g_m.dragCorner * 2)] = std::clamp(e.corners[size_t(g_m.dragCorner * 2)] + io.MouseDelta.x / pw, -0.5f, 1.5f);
+      e.corners[size_t(g_m.dragCorner * 2 + 1)] = std::clamp(e.corners[size_t(g_m.dragCorner * 2 + 1)] - io.MouseDelta.y / ph, -0.5f, 1.5f);
+    }
+    if (ImGui::IsItemDeactivated()) g_m.dragCorner = -1;
+    static const char* names[4] = {"BL", "BR", "TR", "TL"};
+    for (int k = 0; k < 4; ++k) {
+      ImVec2 c = toScreen(k);
+      bool sel = g_m.corner == k;
+      dl->AddCircleFilled(c, 16 * s, sel ? ImGui::GetColorU32(kAccent) : IM_COL32(255, 255, 255, 170));
+      dl->AddCircle(c, 16 * s, IM_COL32(0, 0, 0, 255), 0, 2 * s);
+      ImVec2 ts = ImGui::CalcTextSize(names[k]);
+      dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), IM_COL32(0, 0, 0, 255), names[k]);
+    }
+    for (int k = 0; k < 4; ++k) dl->AddLine(toScreen(k), toScreen((k + 1) % 4), IM_COL32(255, 140, 40, 200), 2 * s);
+    // nudge the chosen corner
+    ImGui::TextColored(kTextDim, "Corner");
+    ImGui::SameLine();
+    static const char* cn[4] = {"BOTTOM L", "BOTTOM R", "TOP R", "TOP L"};
+    for (int k = 0; k < 4; ++k) {
+      ImGui::PushID(k);
+      if (Toggle(cn[k], g_m.corner == k, ImVec2(110 * s, 40 * s))) g_m.corner = k;
+      ImGui::SameLine();
+      ImGui::PopID();
+    }
+    if (Toggle(g_m.fine ? "FINE" : "COARSE", g_m.fine, ImVec2(100 * s, 40 * s))) g_m.fine = !g_m.fine;
+    int sw2 = std::max(16, a.extScreenW), sh2 = std::max(16, a.extScreenH);
+    float stx = (g_m.fine ? 1.f : 10.f) / sw2, sty = (g_m.fine ? 1.f : 10.f) / sh2;  // one (or ten) screen pixels
+    float& cx = e.corners[size_t(g_m.corner * 2)];
+    float& cy = e.corners[size_t(g_m.corner * 2 + 1)];
+    ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+    if (ImGui::Button("<##nl", ImVec2(60 * s, 44 * s))) cx -= stx;
+    ImGui::SameLine();
+    if (ImGui::Button("^##nu", ImVec2(60 * s, 44 * s))) cy += sty;
+    ImGui::SameLine();
+    if (ImGui::Button("v##nd", ImVec2(60 * s, 44 * s))) cy -= sty;
+    ImGui::SameLine();
+    if (ImGui::Button(">##nr", ImVec2(60 * s, 44 * s))) cx += stx;
+    ImGui::PopItemFlag();
+    ImGui::SameLine(0, 20 * s);
+    if (ImGui::Button("RESET KEYSTONE", ImVec2(200 * s, 44 * s))) e.corners = D.corners;
+  }
+  ImGui::EndChild();
+  ImGui::SameLine();
+  // ---- right: placement, edges, guides, test pattern ----
+  BeginPanel("##outright", ImVec2(ImGui::GetContentRegionAvail().x, H), kPanSet);
+  {
+    float w = ImGui::GetContentRegionAvail().x;
+    ImGui::TextColored(kAccent, "PICTURE");
+    static const char* fits[] = {"FIT", "FILL", "STRETCH"};
+    Choice("efit", fits, FIT_COUNT, &e.fit, 3, 40 * s);
+    Slider("Scale", &e.scale, 0.05f, 2.f, "%.0f %%", D.scale, 100.f);
+    Slider("Scale X", &e.scaleX, 0.05f, 2.f, "%.0f %%", D.scaleX, 100.f);
+    Slider("Scale Y", &e.scaleY, 0.05f, 2.f, "%.0f %%", D.scaleY, 100.f);
+    Slider("Position X", &e.posX, -1.f, 1.f, "%+.1f %%", D.posX, 100.f);
+    Slider("Position Y", &e.posY, -1.f, 1.f, "%+.1f %%", D.posY, 100.f);
+    ImGui::Dummy(ImVec2(0, 4 * s));
+    ImGui::TextColored(kAccent, "EDGES (dark masks)");
+    Slider("Left", &e.maskL, 0.f, 0.5f, "%.1f %%", D.maskL, 100.f);
+    Slider("Right", &e.maskR, 0.f, 0.5f, "%.1f %%", D.maskR, 100.f);
+    Slider("Top", &e.maskT, 0.f, 0.5f, "%.1f %%", D.maskT, 100.f);
+    Slider("Bottom", &e.maskB, 0.f, 0.5f, "%.1f %%", D.maskB, 100.f);
+    Slider("Softness", &e.maskSoft, 0.f, 1.f, "%.0f %%", D.maskSoft, 100.f);
+    float hw = (w - sp) / 2;
+    if (ImGui::Button("RESET PICTURE", ImVec2(hw, 40 * s))) {
+      e.fit = D.fit, e.scale = D.scale, e.scaleX = D.scaleX, e.scaleY = D.scaleY, e.posX = D.posX, e.posY = D.posY;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("RESET EDGES", ImVec2(hw, 40 * s))) {
+      e.maskL = e.maskR = e.maskT = e.maskB = 0.f;
+      e.maskSoft = D.maskSoft;
+    }
+    if (Toggle(e.guides ? "GRID ON THE SCREEN: ON" : "GRID ON THE SCREEN: OFF", e.guides, ImVec2(w, 44 * s))) e.guides = !e.guides;
+    ImGui::Dummy(ImVec2(0, 6 * s));
+    ImGui::TextColored(kAccent, "TEST PATTERN");
+    if (Toggle(a.patternOn ? "TEST PATTERN: ON" : "TEST PATTERN: OFF", a.patternOn, ImVec2(w, 54 * s), kDanger)) a.patternOn = !a.patternOn;
+    ImGui::TextColored(kTextDim, "Shown on:");
+    TestPatternSettings& t = a.st.pattern;
+    float tw = (w - sp * 2) / 3;
+    if (Toggle("SCREEN", t.external, ImVec2(tw, 42 * s))) t.external = !t.external;
+    ImGui::SameLine();
+    if (Toggle("NDI", t.ndi, ImVec2(tw, 42 * s))) t.ndi = !t.ndi;
+    ImGui::SameLine();
+    if (Toggle("SPOUT", t.spout, ImVec2(tw, 42 * s))) t.spout = !t.spout;
+    ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
+    ImGui::TextWrapped("The pattern is made at the output size, with the size and the NDI name written on it; the bar "
+                       "at the bottom moves smoothly unless frames are dropped. The header shows TEST PATTERN ON.");
+    ImGui::PopStyleColor();
+    TouchScroll();
+  }
+  ImGui::EndChild();
+}
+
+bool MediaOutputPage() { return g_m.page == 1; }
+void MediaShowOutputPage(bool on) {
+  g_m.page = on ? 1 : 0;
+  if (on) g_m.importOpen = false;
+}
+
 // self-test: open the import window in a folder with a file selected
 void MediaBrowseTo(const std::string& folder, const std::string& file) {
   navigate(folder);
@@ -1143,6 +1295,12 @@ void ImportWindow(App& a) {
   ImGui::PopStyleColor(2);
   if (!open) {
     g_m.importOpen = g_m.importShown = false;
+    return;
+  }
+  if (!g_m.importOpen) {  // closed from elsewhere
+    ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+    g_m.importShown = false;
     return;
   }
   float sp = ImGui::GetStyle().ItemSpacing.x;
@@ -1252,6 +1410,10 @@ void MediaWindowUI(App& a) {
   ImGui::TextColored(kBack, "MEDIA");
   ImGui::PopFont();
   ImGui::SameLine(0, 16 * s);
+  if (Toggle("CLIPS", g_m.page == 0, ImVec2(120 * s, 46 * s), kBack)) g_m.page = 0;
+  ImGui::SameLine();
+  if (Toggle("OUTPUT", g_m.page == 1, ImVec2(120 * s, 46 * s), kBack)) g_m.page = 1;
+  ImGui::SameLine(0, 16 * s);
   int pending = a.importer.pending();
   ImGui::BeginGroup();
   if (pending > 0) ImGui::TextColored(kAccent, "Converting %d clip%s...", pending, pending > 1 ? "s" : "");
@@ -1271,6 +1433,12 @@ void MediaWindowUI(App& a) {
     platformSetFullscreen(a.mediaWin, L.mediaFull);
   }
   if (!a.showLoaded) {
+    ImGui::End();
+    KeyboardFrame(a);
+    return;
+  }
+  if (g_m.page == 1) {
+    OutputPage(a, ImGui::GetContentRegionAvail().y);
     ImGui::End();
     KeyboardFrame(a);
     return;

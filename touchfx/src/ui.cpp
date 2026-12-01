@@ -2177,6 +2177,11 @@ void drawUI(App& a) {
         light(vs == VS_LIVE ? green : vs == VS_LOST ? yellow : red,
               vs == VS_LIVE ? "VIDEO" : vs == VS_LOST ? "VIDEO LOST" : "NO VIDEO");
     }
+    if (a.patternOn) {  // never forget a test pattern on the show outputs
+      ImGui::SameLine(0, 14 * s);
+      bool blink = std::fmod(ImGui::GetTime(), 1.0) < 0.6;
+      light(blink ? red : grey, "TEST PATTERN ON");
+    }
     {
       const BgLayer& bg = a.st.look.bg;
       if (bg.on) {

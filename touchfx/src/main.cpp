@@ -385,7 +385,27 @@ void closeMediaWindow(App& a) {
   SDL_DestroyWindow(a.mediaWin);
   a.mediaWin = nullptr;
   a.mediaWinOpen = false;
+  a.st.external.guides = false;  // the alignment grid only shows while the OUTPUT page is there
+  ui::MediaShowOutputPage(false);
   a.st.layout.mediaFull = a.st.layout.mediaFull;  // kept for next time
+}
+
+// The size of the external screen: its window, else the chosen display, else the output size.
+void extScreenSize(App& a, int& w, int& h) {
+  w = a.out.w;
+  h = a.out.h;
+  if (a.extWindow) {
+    SDL_GL_GetDrawableSize(a.extWindow, &w, &h);
+  } else {
+    SDL_Rect r;
+    int d = a.st.external.display;
+    if (d >= 0 && d < SDL_GetNumVideoDisplays() && SDL_GetDisplayBounds(d, &r) == 0) {
+      w = r.w;
+      h = r.h;
+    }
+  }
+  w = std::max(16, w);
+  h = std::max(16, h);
 }
 
 void renderMediaWindow(App& a, float dt) {
@@ -399,6 +419,20 @@ void renderMediaWindow(App& a, float dt) {
     int pw = std::min(960, std::max(160, a.out.w / 2));
     int ph = std::max(90, pw * a.out.h / std::max(1, a.out.w));
     a.media.updatePreview(env, a.mediaSelected, dt, pw, ph);
+  }
+  // the OUTPUT page: the external screen as it looks (placement, keystone, masks, guides)
+  if (ui::MediaOutputPage()) {
+    int sw = 0, sh = 0;
+    extScreenSize(a, sw, sh);
+    a.extScreenW = sw;
+    a.extScreenH = sh;
+    int pw = 960, ph = std::max(90, int(960.f * sh / std::max(1, sw)));
+    if (a.extPreview.w != pw || a.extPreview.h != ph) a.extPreview.create(pw, ph, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
+    a.extPreview.bind();
+    bool pat = a.patternOn && a.st.pattern.external && a.pattern.target().tex;
+    const Target& src = pat ? a.pattern.target() : a.out;
+    presentGeom(src.tex, src.w, src.h, sw, sh, a.st.external, false, true);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
   }
   ImGuiContext* mainCtx = ImGui::GetCurrentContext();
   ImGuiStyle style = ImGui::GetStyle();
@@ -748,25 +782,11 @@ void renderExternal(App& a) {
   glViewport(0, 0, dw, dh);
   glClearColor(0, 0, 0, 1);
   glClear(GL_COLOR_BUFFER_BIT);
-  float srcA = float(a.out.w) / a.out.h, dstA = float(dw) / std::max(1, dh);
-  float x = 0, y = 0, w = float(dw), h = float(dh);
-  float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
-  switch (a.st.external.fit) {
-    case FIT_FIT:
-      if (dstA > srcA) { w = dh * srcA; x = (dw - w) * 0.5f; }
-      else { h = dw / srcA; y = (dh - h) * 0.5f; }
-      break;
-    case FIT_FILL:
-      if (dstA > srcA) { float k = srcA / dstA; v0 = 0.5f - k * 0.5f; v1 = 0.5f + k * 0.5f; }
-      else { float k = dstA / srcA; u0 = 0.5f - k * 0.5f; u1 = 0.5f + k * 0.5f; }
-      break;
-    default: break;
-  }
-  glViewport(int(x), int(y), int(w), int(h));
-  // a screen bigger than the render (e.g. 4K from 1080p): sharp bicubic upscale instead of a soft bilinear one
-  bool upscale = w > (u1 - u0) * a.out.w * 1.05f || h > (v1 - v0) * a.out.h * 1.05f;
-  presentTexture(a.out.tex, u0, v0, u1, v1, a.st.output.alpha && !a.st.output.premultiplied, upscale ? a.out.w : 0,
-                 upscale ? a.out.h : 0);
+  // the picture (or the test pattern) placed, keystoned and masked for this screen; sharp upscale when bigger
+  bool pat = a.patternOn && a.st.pattern.external && a.pattern.target().tex;
+  const Target& src = pat ? a.pattern.target() : a.out;
+  presentGeom(src.tex, src.w, src.h, dw, dh, a.st.external, !pat && a.st.output.alpha && !a.st.output.premultiplied,
+              a.st.external.guides);
   if (!g_captureExternal.empty()) {
     writePpm(g_captureExternal, dw, dh);
     g_captureExternal.clear();
@@ -821,8 +841,9 @@ void updateNdi(App& a, float dt) {
   if (a.ndiAccum > interval) a.ndiAccum = 0;
 
   int W = a.out.w, H = a.out.h;
+  bool pat = a.patternOn && a.st.pattern.ndi && a.pattern.target().w == W && a.pattern.target().h == H;
   // Flip vertically so row 0 is the top of the image, as NDI expects.
-  glBindFramebuffer(GL_READ_FRAMEBUFFER, a.out.fbo);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, pat ? a.pattern.target().fbo : a.out.fbo);
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, a.flip.fbo);
   glBlitFramebuffer(0, 0, W, H, 0, H, W, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
   glBindFramebuffer(GL_READ_FRAMEBUFFER, a.flip.fbo);
@@ -1264,7 +1285,7 @@ int main(int argc, char** argv) {
   ImGui_ImplOpenGL3_Init("#version 330 core");
 
   glutilInit();
-  bool shadersOk = fxSharedInit() && a.post.init() && a.postBg.init() && presentInit() && compositeInit() && a.media.init() &&
+  bool shadersOk = fxSharedInit() && a.post.init() && a.postBg.init() && presentInit() && compositeInit() && a.media.init() && presentGeomInit() && a.pattern.init() &&
                    a.video.init();
   for (int i = 0; i < FX_COUNT; ++i) a.fx[i] = makeEffect(i);
   for (auto& f : a.fx) shadersOk &= f->init();
@@ -1425,7 +1446,23 @@ int main(int argc, char** argv) {
         }
       } else {
         int k = (frame - fxFrames) / 20;
-        if (k == kUiShots - 1 && a.mediaWin) a.wantCloseMediaWin = true;  // TouchFX must still draw after closing it
+        int lf = (frame - fxFrames) % 20;
+        if (k == kUiShots - 1 && a.mediaWin && lf >= 10) a.wantCloseMediaWin = true;  // TouchFX must still draw after
+        if (k == 3 || k == 4) {  // the external screen: keystone + edges, then the test pattern on it
+          ExternalSettings& e = a.st.external;
+          e.corners = {0.06f, 0.f, 0.94f, 0.08f, 1.f, 0.95f, 0.f, 1.f};
+          e.maskL = 0.08f;
+          e.maskB = 0.05f;
+          e.maskSoft = 0.8f;
+          e.guides = k == 3;
+          a.patternOn = k == 4;
+          a.st.pattern.external = a.st.pattern.ndi = true;
+          if (lf == 18) g_captureExternal = selftestDir + (k == 3 ? "/external_geom.ppm" : "/external_pattern.ppm");
+        }
+        if (k == 5) {
+          a.st.external = ExternalSettings{true, a.st.external.display, FIT_FIT, true};
+          a.patternOn = false;
+        }
         if (k == kUiShots - 2 && !a.mediaWin) {  // the MEDIA window, with the test clips
           a.wantMediaWin = true;
           for (const MediaGroup& g : a.st.media.groups)
@@ -1715,7 +1752,17 @@ int main(int argc, char** argv) {
     if (a.blackout || a.dmxBlackout || !a.showLoaded) a.out.clear(0, 0, 0, a.st.output.alpha ? 0.f : 1.f);
 
     updateNdi(a, dt);
-    if (a.st.output.spout) a.spout.send(a.st.output.spoutName, a.out.tex, a.out.w, a.out.h);
+    if (a.patternOn) {  // the test pattern, at the output size, with the size and names written on it
+      char l1[64];
+      std::snprintf(l1, sizeof(l1), "%d x %d  %d FPS", a.out.w, a.out.h, a.st.output.fps);
+      std::string l2 = "TOUCHFX  NDI: " + a.st.output.ndiName;
+      a.pattern.render(a.out.w, a.out.h, a.time, l1, l2);
+      glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    if (a.st.output.spout) {
+      bool pat = a.patternOn && a.st.pattern.spout;
+      a.spout.send(a.st.output.spoutName, pat ? a.pattern.target().tex : a.out.tex, a.out.w, a.out.h);
+    }
     else if (a.spout.running()) a.spout.stop();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
@@ -1758,6 +1805,11 @@ int main(int argc, char** argv) {
           ui::MediaBrowseTo(std::filesystem::u8path(f).parent_path().u8string(), f);
         }
       if (frame == f0 + 18) g_captureMedia = selftestDir + "/media.ppm";
+      if (frame == f0 + 19) {  // the OUTPUT page (with a keystone to show)
+        ui::MediaShowOutputPage(true);
+        a.st.external.corners = {0.05f, 0.02f, 0.97f, 0.f, 0.93f, 0.97f, 0.03f, 1.f};
+      }
+      if (frame == f0 + 26) g_captureMedia = selftestDir + "/media_output.ppm";
     }
     // the self-test waits for the media conversions before the media steps
     bool waitMedia = a.selftest && frame < fxFrames && kSteps[frame / kStepFrames].media && a.importer.pending() > 0 &&

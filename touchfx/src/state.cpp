@@ -64,7 +64,9 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(OutputSettings, width, height, f
                                                 ndiAdapterLabel, spout, spoutName, alpha,
                                                 premultiplied)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(DmxSettings, protocol, sacnUniverse, artnetUniverse, address, mode, lock)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ExternalSettings, enabled, display, fit, windowed)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ExternalSettings, enabled, display, fit, windowed, scale, scaleX, scaleY,
+                                                posX, posY, corners, maskL, maskR, maskT, maskB, maskSoft)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(TestPatternSettings, external, ndi, spout)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LayoutSettings, panelLeft, panelWidth, sceneStrip, effectStrip, mediaX, mediaY,
                                                 mediaW, mediaH, mediaFull, mFilesW, mSetW, mMonH, mNavW, mTreeW,
                                                 mFilesView, mClipsView)
@@ -262,6 +264,19 @@ void sanitize(AppState& s) {
   clampRef(s.maxTouches, 1, kMaxTouches);
   clampRef(s.external.display, 0, 15);
   clampRef(s.external.fit, 0, FIT_COUNT - 1);
+  {
+    ExternalSettings& e = s.external;
+    clampRef(e.scale, 0.05f, 4.f);
+    clampRef(e.scaleX, 0.05f, 4.f);
+    clampRef(e.scaleY, 0.05f, 4.f);
+    clampRef(e.posX, -2.f, 2.f);
+    clampRef(e.posY, -2.f, 2.f);
+    if (e.corners.size() != 8) e.corners = ExternalSettings().corners;
+    for (float& v : e.corners) clampRef(v, -1.f, 2.f);
+    for (float* m : {&e.maskL, &e.maskR, &e.maskT, &e.maskB}) clampRef(*m, 0.f, 0.5f);
+    clampRef(e.maskSoft, 0.f, 1.f);
+    e.guides = false;
+  }
   clampRef(s.layout.panelWidth, 0.6f, 1.8f);
   clampRef(s.layout.mFilesW, 0.12f, 0.5f);
   clampRef(s.layout.mSetW, 0.12f, 0.45f);
@@ -291,6 +306,7 @@ std::string serializeMachine(const AppState& s) {
   j["version"] = 2;
   j["output"] = s.output;
   j["external"] = s.external;
+  j["pattern"] = s.pattern;
   j["layout"] = s.layout;
   j["audio"] = s.audio;
   j["videoIn"] = s.videoIn;
@@ -359,6 +375,7 @@ static void readShowPart(const json& j, AppState& d) {
 static void readMachinePart(const json& j, AppState& d) {
   if (j.contains("output")) d.output = j["output"].get<OutputSettings>();
   if (j.contains("external")) d.external = j["external"].get<ExternalSettings>();
+  if (j.contains("pattern")) d.pattern = j["pattern"].get<TestPatternSettings>();
   if (j.contains("layout")) d.layout = j["layout"].get<LayoutSettings>();
   if (j.contains("audio")) d.audio = j["audio"].get<AudioSettings>();
   if (j.contains("videoIn")) d.videoIn = j["videoIn"].get<VideoInSettings>();

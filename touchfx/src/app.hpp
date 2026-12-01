@@ -17,6 +17,7 @@
 #include "effects.hpp"
 #include "ndi.hpp"
 #include "post.hpp"
+#include "testpattern.hpp"
 #include "spout_out.hpp"
 #include "state.hpp"
 #include "video_in.hpp"
@@ -153,6 +154,11 @@ struct App {
   FileThumbs fileThumbs;  // the MEDIA window's file browser pictures
   bool mediaWanted = false;  // something shows the media picture this frame
   bool mediaWinOpen = false;
+  // test pattern (MEDIA window, OUTPUT page): replaces the picture on the chosen outputs while on (never saved on)
+  TestPattern pattern;
+  bool patternOn = false;
+  Target extPreview;  // the OUTPUT page's picture of the external screen
+  int extScreenW = 1920, extScreenH = 1080;
   SDL_Window* mediaWin = nullptr;  // the MEDIA window (own ImGui context, same GL context)
   struct ImGuiContext* mediaCtx = nullptr;
   bool wantMediaWin = false, wantCloseMediaWin = false;
@@ -239,4 +245,6 @@ void rebuildFonts(App& a, float scale);
 namespace ui {
 void MediaWindowUI(App& a);
 void MediaBrowseTo(const std::string& folder, const std::string& file);
+bool MediaOutputPage();  // the OUTPUT page is shown (its preview of the external screen is drawn)
+void MediaShowOutputPage(bool on);
 }
