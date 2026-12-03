@@ -387,10 +387,19 @@ void openMediaWindow(App& a) {
 
 void closeMediaWindow(App& a) {
   if (!a.mediaWin) return;
+  // Each step is logged (and flushed): if closing ever hangs on a show PC, the log says where.
+  logLine("MEDIA window: closing");
   if (!a.st.layout.mediaFull) {
     SDL_GetWindowPosition(a.mediaWin, &a.st.layout.mediaX, &a.st.layout.mediaY);
     SDL_GetWindowSize(a.mediaWin, &a.st.layout.mediaW, &a.st.layout.mediaH);
   }
+  if (a.st.layout.mediaFull) platformSetFullscreen(a.mediaWin, false);  // give Windows its normal window back first
+  SDL_HideWindow(a.mediaWin);  // gone from the screen at once, whatever follows
+  SDL_CaptureMouse(SDL_FALSE);
+  // the preview monitor's clip: stop its decoder now (nothing shows it any more)
+  a.media.releasePreview();
+  a.mediaSelected.clear();
+  logFlush();
   ImGuiContext* mainCtx = ImGui::GetCurrentContext();
   SDL_GL_MakeCurrent(a.mediaWin, a.gl);
   ImGui::SetCurrentContext(a.mediaCtx);
@@ -404,9 +413,13 @@ void closeMediaWindow(App& a) {
   // atlas' texture, which left TouchFX drawing everything black. Make it again for the main window.
   ImGui_ImplOpenGL3_DestroyFontsTexture();
   ImGui_ImplOpenGL3_CreateFontsTexture();
+  logLine("MEDIA window: UI closed");
+  logFlush();
   SDL_DestroyWindow(a.mediaWin);
   a.mediaWin = nullptr;
   a.mediaWinOpen = false;
+  logLine("MEDIA window: closed");
+  logFlush();
   a.st.external.guides = false;  // the alignment grid only shows while the OUTPUT page is there
   ui::MediaShowOutputPage(false);
   a.st.layout.mediaFull = a.st.layout.mediaFull;  // kept for next time
@@ -1314,7 +1327,7 @@ int main(int argc, char** argv) {
   ImGui_ImplOpenGL3_Init("#version 330 core");
 
   glutilInit();
-  bool shadersOk = fxSharedInit() && a.post.init() && a.postBg.init() && presentInit() && compositeInit() && a.media.init() && presentGeomInit() && a.pattern.init() &&
+  bool shadersOk = fxSharedInit() && a.post.init() && a.postBg.init() && presentInit() && compositeInit() && a.outFx.init() && a.media.init() && presentGeomInit() && a.pattern.init() &&
                    a.video.init();
   for (int i = 0; i < FX_COUNT; ++i) a.fx[i] = makeEffect(i);
   for (auto& f : a.fx) shadersOk &= f->init();
@@ -1407,7 +1420,7 @@ int main(int argc, char** argv) {
         if (sp.effect == FX_SPECTRUM) a.st.look.spectrum.mode = sp.laserMode;
         if (sp.effect == FX_RIBBONS && sp.extra) {
           a.st.look.ribbons.length = 0.6f;
-          a.st.look.ribbons.motion = sp.extra == 2 ? RIBBON_FLOAT : RIBBON_STAY;
+          a.st.look.ribbons.motion = sp.extra == 2 ? RIBBON_SILK : RIBBON_FLAG;
           a.st.look.ribbons.wave = sp.extra == 2 ? 0.6f : 0.4f;
         }
         if (sp.effect == FX_GRID) {
@@ -1465,6 +1478,16 @@ int main(int argc, char** argv) {
           }
         }
         a.st.audio.enabled = sp.audio;
+        if (const char* lk = std::getenv("TOUCHFX_TEST_LOOK")) {  // "fluid:N" / "particles:N": that effect's look
+          int n = 0;
+          if (std::sscanf(lk, "fluid:%d", &n) == 1) a.st.look.fluid.look = n;
+          if (std::sscanf(lk, "particles:%d", &n) == 1) a.st.look.particles.look = n;
+        }
+        if (const char* ox = std::getenv("TOUCHFX_TEST_OUTFX")) {  // "type,mode,amount,a,b" : output FX slot 1
+          OutFxSlot& f = a.st.look.outFx.slots[0];
+          f = OutFxSlot();
+          f.on = std::sscanf(ox, "%d,%d,%f,%f,%f", &f.type, &f.mode, &f.amount, &f.a, &f.b) >= 3;
+        }
         a.st.audio.device = kAudioTest;
         a.st.audio.points = 2;
         a.st.output.alpha = frame >= kStepFrames * 7;  // test the alpha path on the last steps
@@ -1784,6 +1807,8 @@ int main(int argc, char** argv) {
       compositeLayers(a.layerFront, a.layerBack, a.out, bg.blend, a.st.output.alpha, a.st.output.premultiplied,
                       master);
     }
+    // OUTPUT FX: on the final picture, so every output (and the preview) gets them
+    a.outFx.apply(a.out, look.outFx, float(a.time), float(a.tempo.beat - std::floor(a.tempo.beat)));
     if (a.blackout || a.dmxBlackout || !a.showLoaded) a.out.clear(0, 0, 0, a.st.output.alpha ? 0.f : 1.f);
 
     updateNdi(a, dt);

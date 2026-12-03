@@ -383,7 +383,21 @@ void MediaImporter::update(MediaLibrary& lib) {
 // ---------------------------------------------------------------------------
 // File browser thumbnails
 
-FileThumbs::~FileThumbs() { proc_.kill(); }
+FileThumbs::~FileThumbs() {
+  for (Worker& w : workers_) w.proc.kill();
+}
+
+int FileThumbs::pending() const {
+  int n = int(queue_.size());
+  for (const Worker& w : workers_) n += w.busy ? 1 : 0;
+  return n;
+}
+
+bool FileThumbs::working(const std::string& key) const {
+  for (const Worker& w : workers_)
+    if (w.busy && w.cur == key) return true;
+  return false;
+}
 
 void FileThumbs::setDir(const std::string& cacheDir) {
   if (cacheDir == dir_) return;
@@ -428,7 +442,7 @@ const FileThumbs::Info& FileThumbs::get(const std::string& path, uint64_t size, 
     }
     it = items_.emplace(key, item).first;
     if (!it->second.info.ready && !it->second.info.failed && !dir_.empty()) queue_.push_back(key);
-  } else if (!it->second.info.ready && !it->second.info.failed && cur_ != it->first) {
+  } else if (!it->second.info.ready && !it->second.info.failed && !working(it->first)) {
     // asked again (it is on screen): move it to the front
     auto q = std::find(queue_.begin(), queue_.end(), it->first);
     if (q != queue_.end() && q != queue_.end() - 1) {
@@ -441,35 +455,39 @@ const FileThumbs::Info& FileThumbs::get(const std::string& path, uint64_t size, 
 }
 
 void FileThumbs::update() {
-  if (!busy_) {
+  for (Worker& w : workers_) updateWorker(w);
+}
+
+void FileThumbs::updateWorker(Worker& w) {
+  if (!w.busy) {
     if (queue_.empty() || !ffmpegAvailable()) return;
-    cur_ = queue_.back();  // the newest request first: what is on screen now
+    w.cur = queue_.back();  // the newest request first: what is on screen now
     queue_.pop_back();
-    Item& it = items_[cur_];
-    fs::path base = toPath(dir_) / cur_;
+    Item& it = items_[w.cur];
+    fs::path base = toPath(dir_) / w.cur;
     if (isStillImage(it.path)) {
-      step_ = 1;
+      w.step = 1;
       it.info.frames = 1;
       std::string vf = "format=rgba,premultiply=inplace=1,scale=" + std::to_string(kW) + ":" + std::to_string(kH) +
                        ":force_original_aspect_ratio=decrease,pad=" + std::to_string(kW) + ":" + std::to_string(kH) +
                        ":(ow-iw)/2:(oh-ih)/2,format=rgb24";
-      busy_ = proc_.start({ffmpegPath(), "-nostdin", "-y", "-v", "error", "-i", it.path, "-frames:v", "1", "-vf", vf,
+      w.busy = w.proc.start({ffmpegPath(), "-nostdin", "-y", "-v", "error", "-i", it.path, "-frames:v", "1", "-vf", vf,
                            "-f", "image2", "-c:v", "ppm", base.u8string() + ".ppm"},
                           "");
       // the picture size comes from a quick probe afterwards (step 2)
     } else {
-      step_ = 0;
-      busy_ = proc_.start({ffprobePath(), "-v", "error", "-select_streams", "v:0", "-show_entries",
+      w.step = 0;
+      w.busy = w.proc.start({ffprobePath(), "-v", "error", "-select_streams", "v:0", "-show_entries",
                            "stream=width,height,codec_name:format=duration", "-of", "json", it.path},
                           base.u8string() + ".probe");
     }
-    if (!busy_) it.info.failed = true;
+    if (!w.busy) it.info.failed = true;
     return;
   }
-  int code = proc_.poll();
+  int code = w.proc.poll();
   if (code == -1) return;
-  Item& it = items_[cur_];
-  fs::path base = toPath(dir_) / cur_;
+  Item& it = items_[w.cur];
+  fs::path base = toPath(dir_) / w.cur;
   std::error_code ec;
   auto finish = [&](bool ok) {
     json j;
@@ -485,10 +503,10 @@ void FileThumbs::update() {
     it.info.strip = base.u8string() + ".ppm";
     ++it.info.version;
     fs::remove(toPath(base.u8string() + ".probe"), ec);
-    busy_ = false;
-    cur_.clear();
+    w.busy = false;
+    w.cur.clear();
   };
-  if (step_ == 0) {  // probed: now the strip of frames across the clip
+  if (w.step == 0) {  // probed: now the strip of frames across the clip
     json pj;
     try {
       pj = json::parse(readFile(base.u8string() + ".probe"));
@@ -509,7 +527,7 @@ void FileThumbs::update() {
     }
     int n = it.info.duration > 1.f ? kFrames : 1;
     it.info.frames = n;
-    std::vector<std::string> args = {ffmpegPath(), "-nostdin", "-y", "-v", "error"};
+    std::vector<std::string> args = {ffmpegPath(), "-nostdin", "-y", "-v", "error", "-threads", "2"};
     for (int k = 0; k < n; ++k) {  // one quick seek per frame (no decoding the whole file)
       float t = n == 1 ? 0.f : it.info.duration * (0.04f + 0.92f * float(k) / float(n - 1));
       args.insert(args.end(), {"-ss", std::to_string(std::max(0.f, t - 0.05f)), "-i", it.path});
@@ -527,19 +545,19 @@ void FileThumbs::update() {
     }
     args.insert(args.end(), {"-filter_complex", fc, "-map", "[out]", "-frames:v", "1", "-f", "image2", "-c:v", "ppm",
                              base.u8string() + ".ppm"});
-    step_ = 1;
-    busy_ = proc_.start(args, "");
-    if (!busy_) finish(false);
+    w.step = 1;
+    w.busy = w.proc.start(args, "");
+    if (!w.busy) finish(false);
     return;
   }
-  if (step_ == 1) {
+  if (w.step == 1) {
     bool ok = code == 0 && fs::exists(toPath(base.u8string() + ".ppm"), ec);
     if (ok && isStillImage(it.path) && it.info.width == 0) {  // picture: its size, quickly
-      step_ = 2;
-      busy_ = proc_.start({ffprobePath(), "-v", "error", "-select_streams", "v:0", "-show_entries",
+      w.step = 2;
+      w.busy = w.proc.start({ffprobePath(), "-v", "error", "-select_streams", "v:0", "-show_entries",
                            "stream=width,height,codec_name", "-of", "json", it.path},
                           base.u8string() + ".probe");
-      if (busy_) return;
+      if (w.busy) return;
     }
     finish(ok);
     return;

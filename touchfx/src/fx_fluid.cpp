@@ -93,6 +93,80 @@ void main() {
 }
 )";
 
+// FLAME / AURORA: hot smoke rises (the dye's density pushes the velocity up)
+const char* kBuoyFS = R"(
+in vec2 vUv; out vec4 o;
+uniform sampler2D uVel; uniform sampler2D uDye; uniform float uLift; uniform float uDt;
+void main() {
+  vec2 v = texture(uVel, vUv).xy;
+  float h = dot(texture(uDye, vUv).rgb, vec3(0.333));
+  v.y += uLift * min(h, 2.0) * uDt;
+  o = vec4(v, 0.0, 1.0);
+}
+)";
+
+// Heat looks: the dye is a density, coloured through the palette (dark, low, mid, high) like glowing smoke
+const char* kHeatFS = R"(
+in vec2 vUv; out vec4 o;
+uniform sampler2D uDye; uniform vec3 uC0, uC1, uC2; uniform int uLook; uniform float uTime, uGain;
+uniform vec2 uTexel; uniform float uAspect;
+float hh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 ramp(float t) {
+  t = clamp(t, 0.0, 1.0);
+  if (t < 0.3) return uC0 * (t / 0.3);
+  if (t < 0.65) return mix(uC0, uC1, (t - 0.3) / 0.35);
+  return mix(uC1, uC2, (t - 0.65) / 0.35);
+}
+float dens(vec2 uv) { return dot(texture(uDye, uv).rgb, vec3(0.333)); }
+void main() {
+  float h = dens(vUv);
+  float t;
+  vec3 extra = vec3(0.0);
+  if (uLook == 1) {          // INK: deep and contrasty
+    t = pow(1.0 - exp(-h * 2.6), 1.35);
+  } else if (uLook == 2) {   // SMOKE: soft
+    t = 1.0 - exp(-h * 1.5);
+    t *= 0.85;
+  } else if (uLook == 3) {   // FLAME: hot core
+    t = pow(1.0 - exp(-h * 2.2), 0.75);
+    extra = uC2 * pow(t, 6.0) * 0.8;
+  } else if (uLook == 4 || uLook == 5) {  // NEBULA / GALAXY: gas with stars inside
+    t = 1.0 - exp(-h * 2.0);
+    vec2 g = vUv * vec2(uAspect, 1.0) * 140.0;
+    vec2 id = floor(g);
+    float r = hh(id);
+    vec2 f = fract(g) - 0.5 - (vec2(hh(id + 3.1), hh(id + 7.7)) - 0.5) * 0.6;
+    float tw = 0.5 + 0.5 * sin(uTime * (2.0 + r * 4.0) + r * 40.0);
+    float star = step(uLook == 5 ? 0.93 : 0.96, r) * smoothstep(0.12, 0.0, length(f)) * tw;
+    extra = mix(uC2, vec3(1.0), 0.6) * star * smoothstep(0.05, 0.4, t) * 1.6;
+  } else if (uLook == 6) {   // AURORA: curtains, streaked upwards
+    float s = 0.0, w = 0.0;
+    for (int i = 0; i < 8; ++i) {
+      float k = float(i);
+      float wt = 1.0 - k / 8.0;
+      s += dens(vUv - vec2(sin(vUv.y * 9.0 + uTime) * 0.004, k * 0.012)) * wt;
+      w += wt;
+    }
+    h = s / w;
+    t = 1.0 - exp(-h * 2.2);
+    t *= 0.9 + 0.1 * sin(vUv.x * uAspect * 14.0 + h * 6.0 + uTime * 0.3);
+  } else if (uLook == 7) {   // LAVA: blobs with a dark crust at the edges
+    float b = smoothstep(0.08, 0.16, h);
+    float crust = smoothstep(0.08, 0.12, h) * (1.0 - smoothstep(0.14, 0.26, h));
+    t = b * (0.55 + 0.45 * (1.0 - exp(-h * 1.5)));
+    t = mix(t, t * 0.35, crust);
+  } else if (uLook == 8) {   // MARBLE: veins
+    float d = 1.0 - exp(-h * 2.0);
+    float v = 0.5 + 0.5 * sin(h * 22.0);
+    t = d * mix(0.45, 1.0, pow(v, 3.0));
+  } else {                   // VORTEX / JET / PULSE
+    t = pow(1.0 - exp(-h * 2.2), 1.15);
+  }
+  vec3 col = (ramp(t) + extra) * uGain;
+  o = vec4(col, clamp(max(col.r, max(col.g, col.b)), 0.0, 1.0));
+}
+)";
+
 const char* kScaleFS = R"(
 in vec2 vUv; out vec4 o;
 uniform sampler2D uSrc; uniform float uValue;
@@ -110,6 +184,8 @@ class Fluid : public Effect {
     ok &= pGrad.build("fluid.gradient", kFullscreenVS, kGradientFS);
     ok &= pAdvect.build("fluid.advect", kFullscreenVS, kAdvectFS);
     ok &= pScale.build("fluid.scale", kFullscreenVS, kScaleFS);
+    ok &= pBuoy.build("fluid.buoy", kFullscreenVS, kBuoyFS);
+    ok &= pHeat.build("fluid.heat", kFullscreenVS, kHeatFS);
     return ok;
   }
 
@@ -143,10 +219,17 @@ class Fluid : public Effect {
       scale(vel, std::sqrt(c.fadeMul));
     }
 
+    const int look = std::clamp(s.look, 0, FLOOK_COUNT - 1);
+    const bool heat = look != FLOOK_CLASSIC;
+    // the beat (PULSE: rings pushed out on every beat)
+    bool beatHit = std::floor(c.beat) != std::floor(lastBeat);
+    lastBeat = c.beat;
     // ---- inject from fingers ----
     if (!c.live.empty()) {
       std::vector<Vec2> pts;
       std::vector<Vec3> vels, cols;
+      std::vector<Vec2> vpts;  // extra velocity-only pushes (vortex rings, pulse rings)
+      std::vector<Vec3> vvels;
       float force = mixf(0.6f, 4.0f, s.force) * std::sqrt(c.drive);
       float cyc = c.time * 0.12f * c.speed;  // gradient = colours cycle over time, offset per finger
       for (const Emitter& e : c.live) {
@@ -160,10 +243,43 @@ class Fluid : public Effect {
         g = g < 0.5f ? g * 2.f : 2.f - g * 2.f;
         float ct = c.colorT(&e, g, hash01(uint32_t(c.time * 4.f) * 31u + e.touch));
         float amt = mixf(0.02f, 0.28f, s.intensity) * (0.6f + std::min(e.speed, 2.f)) * (realDt * 60.f) * c.drive;
-        cols.push_back(c.color(ct) * amt);
+        if (heat) {
+          float k = amt * (look == FLOOK_JET ? 0.7f : 1.f) * 0.75f;
+          cols.push_back(Vec3(k, k, k));
+        } else {
+          cols.push_back(c.color(ct) * amt);
+        }
+        if (look == FLOOK_JET) vels.back() = vels.back() * 2.2f;
+        if (look == FLOOK_FLAME || look == FLOOK_AURORA) vels.back() = vels.back() * 0.6f;
+        // VORTEX / GALAXY: the liquid winds around each finger (spiral arms)
+        if ((look == FLOOK_VORTEX || look == FLOOK_GALAXY) && int(vpts.size()) + 6 <= kMaxSplats) {
+          float r = mixf(0.03f, 0.09f, s.size);
+          float spinDir = (e.touch % 2 ? 1.f : -1.f) * (e.m.a * e.m.d - e.m.b * e.m.c < 0 ? -1.f : 1.f);
+          for (int k = 0; k < 6; ++k) {
+            float a = kTau * k / 6.f + c.time * 0.8f;
+            Vec2 off(std::cos(a) * r / aspect, std::sin(a) * r);
+            Vec2 tang(-std::sin(a), std::cos(a));
+            float f = simH * force * 0.9f * spinDir;
+            vpts.push_back(e.pos + off);
+            vvels.push_back(Vec3(tang.x * f, tang.y * f, 0));
+          }
+        }
+        // PULSE: a ring pushed outwards on the beat
+        if (look == FLOOK_PULSE && beatHit && int(vpts.size()) + 8 <= kMaxSplats) {
+          float r = mixf(0.02f, 0.06f, s.size);
+          for (int k = 0; k < 8; ++k) {
+            float a = kTau * k / 8.f;
+            Vec2 d(std::cos(a), std::sin(a));
+            float f = simH * force * 3.f;
+            vpts.push_back(e.pos + Vec2(d.x * r / aspect, d.y * r));
+            vvels.push_back(Vec3(d.x * f, d.y * f, 0));
+          }
+        }
       }
       float radius = mixf(0.0002f, 0.006f, s.size * s.size);
+      if (look == FLOOK_JET) radius *= 0.5f;
       fxSplat(vel, aspect, pts, vels, radius * 1.5f);
+      if (!vpts.empty()) fxSplat(vel, aspect, vpts, vvels, radius * 1.2f);
       fxSplat(dye, aspect, pts, cols, radius);
     }
 
@@ -218,12 +334,44 @@ class Fluid : public Effect {
     drawFullscreen();
     vel.swap();
 
+    // FLAME / AURORA: the smoke rises
+    if (look == FLOOK_FLAME || look == FLOOK_AURORA) {
+      vel.write().bind();
+      pBuoy.use();
+      bindTex(0, vel.read().tex);
+      bindTex(1, dye.read().tex);
+      pBuoy.seti("uVel", 0);
+      pBuoy.seti("uDye", 1);
+      pBuoy.setf("uLift", look == FLOOK_FLAME ? 260.f : 120.f);
+      pBuoy.setf("uDt", dt);
+      drawFullscreen();
+      vel.swap();
+    }
     // fading runs on real time (not the tempo), so slow tempos do not let the smoke build up
     advect(vel, vel.read().tex, dt, 0.25f, tx, ty, realDt, 0.f);
-    advect(dye, vel.read().tex, dt, mixf(2.5f, 0.04f, s.trail), tx, ty, realDt, mixf(0.35f, 1.6f, s.intensity));
+    float diss = mixf(2.5f, 0.04f, s.trail) * (look == FLOOK_FLAME ? 2.2f : 1.f);
+    advect(dye, vel.read().tex, dt, diss, tx, ty, realDt, heat ? mixf(0.6f, 1.6f, s.intensity) : mixf(0.35f, 1.6f, s.intensity));
 
     // ---- display ----
-    fxCopy(out, dye.read().tex, c.look->brightness * 1.05f);
+    if (!heat) {
+      fxCopy(out, dye.read().tex, c.look->brightness * 1.05f);
+      return;
+    }
+    out.bind();
+    glDisable(GL_BLEND);
+    pHeat.use();
+    bindTex(0, dye.read().tex);
+    pHeat.seti("uDye", 0);
+    Vec3 c0 = c.color(0.f), c1 = c.color(0.5f), c2 = c.color(1.f);
+    pHeat.set3f("uC0", c0.x, c0.y, c0.z);
+    pHeat.set3f("uC1", c1.x, c1.y, c1.z);
+    pHeat.set3f("uC2", c2.x, c2.y, c2.z);
+    pHeat.seti("uLook", look);
+    pHeat.setf("uTime", c.time);
+    pHeat.setf("uGain", c.look->brightness * 1.25f);
+    pHeat.set2f("uTexel", 1.f / dyeW, 1.f / dyeH);
+    pHeat.setf("uAspect", aspect);
+    drawFullscreen();
   }
 
  private:
@@ -254,7 +402,8 @@ class Fluid : public Effect {
     t.swap();
   }
 
-  Program pCurl, pVort, pDiv, pPress, pGrad, pAdvect, pScale;
+  Program pCurl, pVort, pDiv, pPress, pGrad, pAdvect, pScale, pBuoy, pHeat;
+  double lastBeat = 0;
   DoubleTarget vel, pressure, dye;
   Target divergence, curl;
   int simW = 0, simH = 0, dyeW = 0, dyeH = 0;

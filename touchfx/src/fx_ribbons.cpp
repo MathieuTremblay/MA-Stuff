@@ -1,12 +1,11 @@
-// Ribbons: each finger paints a wide brush stroke made of parallel colour bands (2 to 6, colours from the
-// palette: low, mid, high, repeating). The brush trails the finger a little (Smoothing), gets thinner when fast
-// (Brush) and the tail narrows to a point (Taper); turns too tight for its width are rounded off so the bands
-// never fold. Paint: 0 = clean flat graphic, up to soft ragged edges, bristle streaks, blended band borders
-// and a tail that breaks up like a dry brush as it fades.
-// STAY: the paint stays where it was drawn and ripples in place; once the finger lifts it settles.
-// FLOAT: the tail sways and the stroke drifts away softly, all of it together.
-// The stroke's points are anchored to the paint (by distance along the stroke), so nothing shimmers when the
-// head grows or the tail fades.
+// Ribbons: real fabric. Each finger holds a piece of cloth simulated in 3D (a grid of points joined by springs,
+// pulled by gravity and pushed by the air), seen from the front and lit, so the folds, the twist and the shine
+// of the material show.
+// FLAG: a wide piece of fabric hanging from a short pole at the finger; it flaps and folds as you move.
+// SILK: a long narrow strand (a gymnastics ribbon) held by one end; it trails, curls and twists behind the finger.
+// Settings: Stripes (colour bands across the fabric), Length, Width, Wind, Gravity, Glow, Smoothing (the hand
+// trails the finger a little), Stiffness (silk .. heavy cloth), Twist (SILK: how it spirals), Shine (matte .. satin).
+// A lifted finger lets go: the fabric keeps moving where it is and fades.
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -15,464 +14,400 @@
 
 namespace {
 
-const char* kRibbonVS = R"(
+const char* kClothVS = R"(
 layout(location = 0) in vec2 aPos;
-layout(location = 1) in float aAcross;
-layout(location = 2) in float aAlpha;
-layout(location = 3) in float aAlong;
+layout(location = 1) in vec3 aNrm;
+layout(location = 2) in vec3 aUva;  // along 0..1, across 0..1, alpha
 uniform vec2 uRes;
-out float vAcross; out float vAlpha; out float vAlong;
+out vec3 vNrm; out vec3 vUva;
 void main() {
   gl_Position = vec4(aPos / uRes * 2.0 - 1.0, 0.0, 1.0);
-  vAcross = aAcross; vAlpha = aAlpha; vAlong = aAlong;
+  vNrm = aNrm; vUva = aUva;
 }
 )";
 
-// vAcross runs -1..1 across the stroke, vAlong along it (in stroke widths, fixed to the paint).
-// Halo pass (uHalo = 1): a soft wide glow under the stroke.
-const char* kRibbonFS = R"(
-in float vAcross; in float vAlpha; in float vAlong;
+const char* kClothFS = R"(
+in vec3 vNrm; in vec3 vUva;
 out vec4 o;
-uniform vec3 uCols[6]; uniform int uBands; uniform float uGap; uniform int uHalo; uniform float uGlow;
-uniform float uAA, uPaint, uSeed;
-float rhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float rnoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(rhash(i), rhash(i + vec2(1.0, 0.0)), f.x), mix(rhash(i + vec2(0.0, 1.0)), rhash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-vec3 band(int b) {
+uniform vec3 uCols[6]; uniform int uStripes; uniform float uShine, uSilk;
+vec3 stripe(int b) {
   vec3 c = uCols[0];
   for (int i = 1; i < 6; ++i) if (i == b) c = uCols[i];
   return c;
 }
 void main() {
-  if (uHalo == 1) {
-    float g = 1.0 - abs(vAcross);
-    vec3 avg = vec3(0.0);
-    for (int i = 0; i < 6; ++i) if (i < uBands) avg += uCols[i];
-    avg /= float(uBands);
-    o = vec4(avg * g * g * uGlow * vAlpha, 0.0);
-    return;
-  }
-  float P = uPaint;
-  float side = vAcross > 0.0 ? 1.0 : 0.0;
-  // ragged, soft edges (each side its own wobble along the stroke)
-  float rag = rnoise(vec2(vAlong * 3.1 + uSeed, side * 17.0 + 3.0)) * 0.55 + rnoise(vec2(vAlong * 13.0 + uSeed, side * 29.0)) * 0.45;
-  float edgeAt = 1.0 - P * (0.06 + 0.16 * rag);
-  float soft = max(uAA * 2.0, P * 0.12);
-  float edge = 1.0 - smoothstep(edgeAt - soft, edgeAt, abs(vAcross));
-  // bands, with borders that wander a little and blend into each other
-  float x = (vAcross * 0.5 + 0.5) * float(uBands) + (rnoise(vec2(vAlong * 1.4 + uSeed * 3.0, 11.0)) - 0.5) * 0.3 * P;
-  int b = clamp(int(floor(x)), 0, uBands - 1);
+  float along = vUva.x, across = vUva.y, alpha = vUva.z;
+  // colour stripes across the fabric, with soft borders (woven, not printed)
+  float x = across * float(uStripes);
+  int b = clamp(int(floor(x)), 0, uStripes - 1);
   float f = fract(x);
-  vec3 c = band(b);
-  float bw = 0.04 + 0.2 * P;  // width of the blended border (in bands)
-  if (f < bw && b > 0) c = mix(band(b - 1), c, 0.5 + 0.5 * f / bw);
-  if (f > 1.0 - bw && b < uBands - 1) c = mix(c, band(b + 1), 0.5 * (f - (1.0 - bw)) / bw);
-  // the thin dark line between the bands fades out as the look gets more painted
-  float aa = uAA * float(uBands);
-  float gap = uGap * (1.0 - P);
-  float inBand = gap > 0.001 ? smoothstep(gap * 0.5, gap * 0.5 + aa, f) * (1.0 - smoothstep(1.0 - gap * 0.5 - aa, 1.0 - gap * 0.5, f)) : 1.0;
-  inBand = max(inBand, P);
-  // bristles: fine streaks across the stroke, stretched along it
-  float br = rnoise(vec2(vAcross * 34.0 + uSeed * 7.0, vAlong * 0.55)) * 0.65 + rnoise(vec2(vAcross * 95.0 - uSeed, vAlong * 1.6)) * 0.35;
-  float streak = mix(1.0, 0.55 + 0.6 * br, P);
-  // dry brush: where the paint fades, it breaks up along the bristles instead of going see-through
-  float a = vAlpha;
-  if (P > 0.0) {
-    float dry = smoothstep(br - 0.25, br + 0.05, vAlpha * 1.25);
-    a = mix(vAlpha, min(1.0, vAlpha * 1.6) * dry, P);
-  }
-  a *= edge;
-  o = vec4(c * inBand * streak * a, a);  // premultiplied: later strokes cover earlier ones
+  float bw = 0.12;
+  vec3 c = stripe(b);
+  if (f < bw && b > 0) c = mix(stripe(b - 1), c, 0.5 + 0.5 * f / bw);
+  if (f > 1.0 - bw && b < uStripes - 1) c = mix(c, stripe(b + 1), 0.5 * (f - (1.0 - bw)) / bw);
+  // light: soft key from the upper left, both sides of the fabric lit (the back a little darker)
+  vec3 n = normalize(vNrm + vec3(0.0, 0.0, 1e-4));
+  bool back = n.z < 0.0;
+  if (back) n = -n;
+  vec3 L = normalize(vec3(-0.35, 0.55, 0.75));
+  float diff = max(dot(n, L), 0.0);
+  float fold = n.z;  // facing us = full, turned away (in a fold) = dark
+  float light = 0.18 + 0.62 * diff + 0.35 * fold * fold;
+  if (back) light *= 0.72;
+  // satin sheen: a bright band where the fabric turns towards the light
+  vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+  float spec = pow(max(dot(n, H), 0.0), mix(8.0, 60.0, uShine)) * uShine * 1.4;
+  vec3 col = c * light + mix(c, vec3(1.0), 0.6) * spec;
+  // the woven texture: very fine threads, only visible up close
+  float thread = 0.94 + 0.06 * sin(across * 340.0) * sin(along * 900.0);
+  col *= thread;
+  // soft selvedge (edges) and, for silk, the tip fading out
+  float aaEdge = fwidth(across) * 1.5 + 1e-4;
+  float edge = smoothstep(0.0, aaEdge, across) * smoothstep(0.0, aaEdge, 1.0 - across);
+  float tip = uSilk > 0.5 ? 1.0 - smoothstep(0.86, 1.0, along) : 1.0;
+  float a = alpha * edge * tip;
+  o = vec4(col * a, a);
 }
 )";
 
-struct Stroke {
-  struct Pt {
-    Vec2 p;  // pixels
-    float born;
-    float w = 1;     // width here (a fast stroke is thinner, like a real brush)
-    float dist = 0;  // distance along the stroke from its start (pixels): anchors the paint
+struct Cloth {
+  int cols = 0, rows = 0;  // cols run along (0 = held), rows across
+  std::vector<Vec3> p, q;  // position and previous position (pixels, z towards the viewer)
+  Vec3 hand;               // where it is held (trails the finger a little)
+  Vec2 handVel;
+  float rest = 1, restAcross = 1;
+  float spin = 0;          // SILK: the held end turns slowly (the strand spirals)
+  float fade = 0;          // 0..1
+  bool seen = false, released = false;
+  uint32_t seed = 0;
+  Vec3 cols3[6];
+  struct Copy {
+    Vec2 head;
+    Mat2 m;
   };
-  Vec2 tip, target;  // the brush tip trails the finger a little (lazy brush): smooth, no jitter
-  float wf = 1;      // current width from the brush speed
-  std::vector<Pt> pts;  // oldest first, the last one is the brush tip
-  Vec3 cols[6];
-  float phase = 0, seed = 0;
-  bool seen = false;
-  float stillSince = -1;  // when it stopped being drawn (finger lifted / release fade), else -1
-  int order = 0;          // creation order, newer strokes are drawn on top
+  std::vector<Copy> copies, lastCopies;  // mirror copies: where they are held and their transform
+  Vec2 target;  // the finger
+  int order = 0;
+  int mode = 0;
 };
 
-struct PathPt {
-  Vec2 p;
-  float age, w, dist;
-};
+inline Vec3 v3(float x, float y, float z) { return Vec3{x, y, z}; }
+inline float dot3(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline float len3(Vec3 a) { return std::sqrt(dot3(a, a)); }
+inline Vec3 cross3(Vec3 a, Vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+inline Vec3 norm3(Vec3 a) {
+  float l = len3(a);
+  return l > 1e-6f ? a * (1.f / l) : v3(0, 0, 1);
+}
+
+// smooth 1D noise for the gusts
+float gust(float t, uint32_t seed) {
+  float i = std::floor(t), f = t - i;
+  float a = hash01(uint32_t(int(i)) * 2654435761u + seed), b = hash01(uint32_t(int(i) + 1) * 2654435761u + seed);
+  f = f * f * (3.f - 2.f * f);
+  return mixf(a, b, f);
+}
 
 class Ribbons : public Effect {
  public:
   bool init() override {
-    bool ok = prog.build("ribbons", kRibbonVS, kRibbonFS);
+    bool ok = prog.build("ribbons", kClothVS, kClothFS);
     glGenVertexArrays(1, &vao);
     glGenBuffers(1, &vbo);
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    const GLsizei st = 5 * sizeof(float);
+    const GLsizei st = 8 * sizeof(float);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, st, (void*)0);
     glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, st, (void*)(2 * sizeof(float)));
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, st, (void*)(2 * sizeof(float)));
     glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, st, (void*)(3 * sizeof(float)));
-    glEnableVertexAttribArray(3);
-    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, st, (void*)(4 * sizeof(float)));
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, st, (void*)(5 * sizeof(float)));
     glBindVertexArray(0);
     return ok;
   }
   void resize(int W, int H) override { canvas.create(W, H, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, GL_LINEAR); }
   void clear() override {
-    strokes.clear();
+    cloths.clear();
     canvas.clear();
   }
 
   void frame(const FxCtx& c, const Target& out) override {
     const RibbonSettings& s = c.look->ribbons;
     float dt = std::min(c.dt, 0.05f);
-    float px = c.H / 1080.f;
     clock += dt;
-    float life = mixf(0.4f, 6.f, s.length * s.length);  // seconds a piece of the stroke stays
-    float width = mixf(30.f, 320.f, s.width) * px;
-    int bands = std::clamp(s.bands, 2, 6);
-    float step = std::max(3.f * px, width * 0.06f);  // a new point every few pixels of brush travel
-    // lazy brush: how quickly the tip catches up with the finger (Smoothing 0 = right under the finger)
-    float follow = 1.f - std::exp(-dt * mixf(45.f, 3.5f, std::sqrt(s.smooth)));
-    bool drawing = !c.releasing;  // during the release fade the finger is only kept "down" to fade the effect
+    float px = c.H / 1080.f;
+    int mode = std::clamp(s.motion, 0, RIBBON_MOTION_COUNT - 1);
+    bool silk = mode == RIBBON_SILK;
+    int stripes = std::clamp(s.bands, 1, 6);
+    bool drawing = !c.releasing;
+    float follow = 1.f - std::exp(-dt * mixf(40.f, 4.f, std::sqrt(std::clamp(s.smooth, 0.f, 1.f))));
 
-    // ---- follow the fingers ----
-    for (auto& kv : strokes) kv.second.seen = false;
-    for (const Emitter& e : c.live) {
-      int key = e.touch * 64 + e.mirror;
-      auto found = strokes.find(key);
-      // a finger touching again after its stroke was let go: a new stroke (the old one fades on its own)
-      if (found != strokes.end() && found->second.stillSince >= 0 && drawing) {
-        strokes[--retiredKey] = found->second;
-        strokes.erase(found);
-      }
-      Stroke& st = strokes[key];
-      Vec2 p(e.pos.x * c.W, e.pos.y * c.H);
-      if (st.pts.empty()) {
-        st.phase = hash01(uint32_t(key) * 2654435761u + uint32_t(clock * 10.f)) * kTau;
-        st.seed = hash01(uint32_t(clock * 1000.f) * 747796405u + uint32_t(key)) * 100.f;
-        st.order = ++orderCounter;
-        st.tip = p;
-        st.wf = 1.f;
-        st.stillSince = -1;
-        st.pts.push_back({p, clock, 1.f, 0.f});
-        st.pts.push_back({p, clock, 1.f, 0.f});
-      }
-      st.target = p;
-      st.seen = true;
-      // band colours: palette low, mid, high, repeating (the colour mode applies)
-      static const float kT[3] = {0.f, 0.5f, 1.f};
-      for (int b = 0; b < bands; ++b) st.cols[b] = c.color(c.colorT(&e, kT[b % 3], hash01(uint32_t(key) * 31u + uint32_t(b))));
+    // ---- fingers: one cloth per finger (mirror copies are drawn from it) ----
+    for (auto& kv : cloths) {
+      kv.second.seen = false;
+      kv.second.copies.clear();
     }
-    // ---- move the brush tips ----
-    for (auto& kv : strokes) {
-      Stroke& st = kv.second;
-      if (st.pts.size() < 2) continue;
-      // A lifted finger (or the release fade): the brush stops where it is and the stroke settles.
-      if (!st.seen || !drawing) {
-        if (st.stillSince < 0) st.stillSince = clock;
+    for (const Emitter& e : c.live) {
+      int key = e.touch;
+      auto found = cloths.find(key);
+      if (found != cloths.end() && found->second.released && drawing) {  // touching again: a new piece of cloth
+        cloths[--retiredKey] = found->second;
+        cloths.erase(found);
+      }
+      Cloth& cl = cloths[key];
+      Vec2 p(e.pos.x * c.W, e.pos.y * c.H);
+      if (e.mirror == 0 || cl.cols == 0) {
+        if (cl.cols == 0 || cl.mode != mode) make(cl, s, mode, p, px, uint32_t(key) * 7919u + uint32_t(clock * 100.f));
+        cl.seen = true;
+        cl.target = p;
+        static const float kT[3] = {0.f, 0.5f, 1.f};
+        for (int b = 0; b < stripes; ++b)
+          cl.cols3[b] = c.color(c.colorT(&e, kT[b % 3] * (stripes > 1 ? 1.f : 0.5f), hash01(uint32_t(key) * 31u + uint32_t(b))));
+      }
+      cl.copies.push_back({p, e.m});
+    }
+    // copies of a cloth are drawn around their own finger copy: keep the real one first
+    for (auto& kv : cloths) {
+      Cloth& cl = kv.second;
+      if (cl.copies.empty()) cl.copies = cl.lastCopies;
+      else cl.lastCopies = cl.copies;
+    }
+
+    // ---- simulate ----
+    float g = mixf(0.f, 1800.f, std::clamp(s.flow, 0.f, 1.f)) * px;  // gravity (px/s2)
+    float wind = mixf(0.f, 1.f, std::clamp(s.wave, 0.f, 1.f));
+    float stiff = std::clamp(s.brush, 0.f, 1.f);
+    float twist = std::clamp(s.taper, 0.f, 1.f);
+    float fadeTime = mixf(0.6f, 3.f, std::clamp(s.length, 0.f, 1.f));
+    int sub = 3;
+    float h = dt / sub;
+    for (auto it = cloths.begin(); it != cloths.end();) {
+      Cloth& cl = it->second;
+      bool holding = cl.seen && drawing && !cl.released;
+      if (!holding) cl.released = true;
+      cl.fade = holding ? std::min(1.f, cl.fade + dt * 6.f) : cl.fade - dt / fadeTime;
+      if (cl.fade <= 0.f && cl.released) {
+        it = cloths.erase(it);
         continue;
       }
-      Vec2 old = st.tip;
-      st.tip = st.tip + (st.target - st.tip) * follow;
-      float moved = length(st.tip - old);
-      if (moved < 0.4f * px) continue;  // standing still: nothing changes (no swelling head when the finger stops)
-      // faster = thinner (Brush), eased so the width breathes rather than jumps
-      float speed = moved / std::max(dt, 1e-3f) / float(c.H);  // screen heights per second
-      float wantW = std::clamp(1.f / (1.f + s.brush * 2.2f * speed), 0.3f, 1.f);
-      st.wf += (wantW - st.wf) * std::min(1.f, dt * 6.f);
-      Stroke::Pt& prev = st.pts[st.pts.size() - 2];
-      Stroke::Pt& head = st.pts.back();
-      head.p = st.tip;
-      head.born = clock;
-      head.w = st.wf;
-      head.dist = prev.dist + length(st.tip - prev.p);
-      if (length(st.tip - prev.p) >= step && st.pts.size() < 3000) st.pts.push_back(head);
-    }
-    // age out the tail (a point is kept just past the age limit, so the tail end can be cut exactly)
-    for (auto it = strokes.begin(); it != strokes.end();) {
-      Stroke& st = it->second;
-      size_t drop = 0;
-      while (drop + 2 < st.pts.size() && clock - st.pts[drop + 1].born > life) ++drop;
-      if (drop) st.pts.erase(st.pts.begin(), st.pts.begin() + long(drop));
-      bool gone = st.pts.empty() || (st.stillSince >= 0 && clock - st.pts.back().born > life);
-      if (gone) it = strokes.erase(it);
-      else ++it;
+      // the hand: trails the finger (lazy), and its speed drives the air
+      if (holding) {
+        Vec2 old(cl.hand.x, cl.hand.y);
+        Vec2 nh = old + (cl.target - old) * follow;
+        Vec2 v = (nh - old) * (1.f / std::max(dt, 1e-3f));
+        cl.handVel = cl.handVel + (v - cl.handVel) * std::min(1.f, dt * 10.f);
+        cl.hand = v3(nh.x, nh.y, 0.f);
+      }
+      cl.spin += dt * mixf(0.f, 5.f, twist) * (0.4f + std::min(2.f, length(cl.handVel) / (600.f * px)));
+      for (int k = 0; k < sub; ++k) step(cl, h, g, wind, stiff, twist, px, silk, holding);
+      ++it;
     }
 
-    // ---- draw: oldest strokes first ----
-    std::vector<const Stroke*> order;
-    for (auto& kv : strokes) order.push_back(&kv.second);
-    std::sort(order.begin(), order.end(), [](const Stroke* a, const Stroke* b) { return a->order < b->order; });
-
+    // ---- draw (oldest first) ----
+    std::vector<const Cloth*> order;
+    for (auto& kv : cloths) order.push_back(&kv.second);
+    std::sort(order.begin(), order.end(), [](const Cloth* a, const Cloth* b) { return a->order < b->order; });
     canvas.bind();
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT);
     glEnable(GL_BLEND);
     glBlendEquation(GL_FUNC_ADD);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     prog.use();
     prog.set2f("uRes", float(c.W), float(c.H));
-    prog.seti("uBands", bands);
-    prog.setf("uGap", 0.06f);
-    prog.setf("uAA", std::min(0.2f, 1.5f * px / std::max(1.f, width * 0.5f)));
-    prog.setf("uGlow", s.glow * 0.6f);
-    prog.setf("uPaint", std::clamp(s.paint, 0.f, 1.f));
+    prog.seti("uStripes", stripes);
+    prog.setf("uShine", std::clamp(s.paint, 0.f, 1.f));
+    prog.setf("uSilk", silk ? 1.f : 0.f);
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    float waveAmp = mixf(0.f, 0.9f, s.wave) * width;
-    float flow = mixf(0.25f, 2.5f, s.flow) * std::clamp(c.speed, 0.3f, 3.f) * std::clamp(c.drive, 0.5f, 1.8f);
-    for (const Stroke* st : order) {
-      if (st->pts.size() < 2) continue;
-      if (!build(*st, width, waveAmp, flow, life, c.gain, s.motion == RIBBON_FLOAT, s.taper)) continue;
+    for (const Cloth* cl : order) {
       float cols[18];
       for (int b = 0; b < 6; ++b) {
-        Vec3 v = st->cols[std::min(b, bands - 1)];
+        Vec3 v = cl->cols3[std::min(b, stripes - 1)];
         cols[b * 3] = v.x;
         cols[b * 3 + 1] = v.y;
         cols[b * 3 + 2] = v.z;
       }
       prog.set3fv("uCols", cols, 6);
-      prog.setf("uSeed", st->seed);
-      if (s.glow > 0.01f) {  // soft halo, added under / around
-        glBlendFunc(GL_ONE, GL_ONE);
-        prog.seti("uHalo", 1);
-        glBufferData(GL_ARRAY_BUFFER, halo.size() * sizeof(float), halo.data(), GL_STREAM_DRAW);
-        glDrawArrays(GL_TRIANGLES, 0, GLsizei(halo.size() / 5));
+      float alpha = std::clamp(cl->fade, 0.f, 1.f) * std::clamp(c.gain, 0.f, 1.f);
+      if (alpha <= 0.002f) continue;
+      verts.clear();
+      Vec2 head0 = cl->copies.empty() ? Vec2(cl->hand.x, cl->hand.y) : cl->copies[0].head;
+      size_t ncopies = std::max<size_t>(1, cl->copies.size());
+      for (size_t k = 0; k < ncopies; ++k) {
+        Vec2 head = cl->copies.empty() ? head0 : cl->copies[k].head;
+        Mat2 m = cl->copies.empty() ? Mat2{1, 0, 0, 1} : cl->copies[k].m;
+        emit(*cl, head0, head, m, alpha);
       }
-      glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_STREAM_DRAW);
-      glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-      prog.seti("uHalo", 0);
-      glDrawArrays(GL_TRIANGLES, 0, GLsizei(verts.size() / 5));
+      if (verts.empty()) continue;
+      glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(verts.size() * sizeof(float)), verts.data(), GL_STREAM_DRAW);
+      glDrawArrays(GL_TRIANGLES, 0, GLsizei(verts.size() / 8));
     }
     glBindVertexArray(0);
     glDisable(GL_BLEND);
-    fxCopy(out, canvas.tex, c.look->brightness * 1.1f);
+    fxCopy(out, canvas.tex, c.look->brightness * 1.05f);
   }
 
  private:
-  // Makes the stroke's triangles (and the halo's) into verts / halo.
-  bool build(const Stroke& st, float width, float waveAmp, float flow, float life, float gain, bool floating, float taper) {
-    const std::vector<Stroke::Pt>& P = st.pts;
-    size_t n = P.size();
-    if (n > 2 && length(P[n - 1].p - P[n - 2].p) < 1.f) --n;  // the tip sits on the last point: no direction yet
-    if (n < 2) return false;
-    auto ageOf = [&](size_t i) { return clock - P[i].born; };
-    auto lerpPt = [&](size_t i, float t) {
-      const Stroke::Pt &a = P[i], &b = P[i + 1];
-      return PathPt{a.p + (b.p - a.p) * t, (ageOf(i)) + (ageOf(i + 1) - ageOf(i)) * t, a.w + (b.w - a.w) * t,
-                    a.dist + (b.dist - a.dist) * t};
-    };
-    // 1. where the stroke starts: cut exactly where the paint reaches its age limit (a smooth retreat)
-    PathPt start{P[0].p, ageOf(0), P[0].w, P[0].dist};
-    size_t i0 = 0;
-    if (ageOf(0) > life) {
-      float a0 = ageOf(0), a1 = ageOf(1);
-      float t = a0 > a1 ? std::clamp((a0 - life) / (a0 - a1), 0.f, 1.f) : 1.f;
-      start = lerpPt(0, t);
-    }
-    // 2. points at fixed distances along the stroke (multiples of ds from its very start): they stay put when
-    //    the head grows or the tail goes, so nothing shimmers
-    const float ds = std::max(4.f, width * 0.25f);
-    path.clear();
-    path.push_back(start);
-    float d = (std::floor(start.dist / ds) + 1.f) * ds;
-    float dEnd = P[n - 1].dist;
-    size_t seg = i0;
-    while (d < dEnd - ds * 0.35f && path.size() < 6000) {
-      while (seg + 2 < n && P[seg + 1].dist < d) ++seg;
-      float sd = P[seg + 1].dist - P[seg].dist;
-      float t = sd > 1e-4f ? std::clamp((d - P[seg].dist) / sd, 0.f, 1.f) : 1.f;
-      path.push_back(lerpPt(seg, t));
-      d += ds;
-    }
-    path.push_back(PathPt{P[n - 1].p, ageOf(n - 1), P[n - 1].w, P[n - 1].dist});
-    const size_t m = path.size();
-    if (m < 2) return false;
-    float hw = width * 0.5f;
-    // 3. round off turns tighter than the stroke can follow (the inner edge would fold over itself)
-    limitCurvature(hw * 1.15f);
-
-    // 4. motion. STAY: a small wave running down the tail (the head stays on the brush); once the finger lifts it
-    //    settles like paint. FLOAT: the tail sways and the whole stroke drifts together (no part moves on its own).
-    float calm = st.stillSince < 0 ? 1.f : std::exp(-(clock - st.stillSince) * 4.f);
-    Vec2 drift = Vec2(std::sin((st.phase - kPi) * 0.45f), std::cos((st.phase - kPi) * 0.45f));  // mostly up
-    base.assign(m, Vec2());
-    for (size_t j = 0; j < m; ++j) base[j] = path[j].p;
-    float headDist = path.back().dist;
-    for (size_t j = 0; j < m; ++j) {
-      Vec2 tan = base[std::min(m - 1, j + 1)] - base[j ? j - 1 : 0];
-      float tl = length(tan);
-      Vec2 nrm = tl > 1e-3f ? Vec2(-tan.y / tl, tan.x / tl) : Vec2(0, 1);
-      float dh = std::max(0.f, headDist - path[j].dist) / width;  // widths from the head
-      float ramp = std::clamp(dh / 1.5f, 0.f, 1.f);
-      ramp = ramp * ramp * (3.f - 2.f * ramp);
-      // several soft waves of different lengths and speeds, slowly swelling: more like cloth than a sine
-      float dw = path[j].dist / width;  // anchored to the paint
-      float w3 = std::sin(st.phase + clock * flow * 1.7f - dw / 2.2f) * 0.6f +
-                 std::sin(st.phase * 1.7f + clock * flow * 1.1f - dw / 3.9f) * 0.3f +
-                 std::sin(st.phase * 2.3f - clock * flow * 0.6f - dw / 1.3f) * 0.15f;
-      float swell = 0.75f + 0.25f * std::sin(clock * 0.37f + st.phase * 3.1f);
-      Vec2 off;
-      if (floating) {
-        float sway = std::clamp(dh / 6.f, 0.f, 1.f);  // calm near the head, wide down the tail
-        off = nrm * (w3 * swell * waveAmp * (0.3f * ramp + 0.9f * sway));
-        off += drift * (path[j].age * width * 0.35f);  // the same speed everywhere: it drifts as one piece
-      } else {
-        off = nrm * (w3 * swell * waveAmp * 0.3f * ramp * calm);
+  // a new piece of cloth held at p
+  void make(Cloth& cl, const RibbonSettings& s, int mode, Vec2 p, float px, uint32_t seed) {
+    bool silk = mode == RIBBON_SILK;
+    float len = mixf(silk ? 250.f : 160.f, silk ? 1500.f : 700.f, std::clamp(s.length, 0.f, 1.f)) * px;
+    float wid = mixf(silk ? 26.f : 80.f, silk ? 170.f : 480.f, std::clamp(s.width, 0.f, 1.f)) * px;
+    cl.cols = silk ? 56 : 26;
+    cl.rows = silk ? 3 : 12;
+    cl.rest = len / float(cl.cols - 1);
+    cl.restAcross = wid / float(cl.rows - 1);
+    cl.p.assign(size_t(cl.cols * cl.rows), v3(p.x, p.y, 0));
+    // laid out hanging down from the hand, so it starts already "fabric"
+    for (int i = 0; i < cl.cols; ++i)
+      for (int j = 0; j < cl.rows; ++j) {
+        float across = (float(j) - float(cl.rows - 1) * 0.5f) * cl.restAcross;
+        Vec3 pos = silk ? v3(p.x - float(i) * cl.rest * 0.7f, p.y - float(i) * cl.rest * 0.7f, across)
+                        : v3(p.x - float(i) * cl.rest, p.y - across, 0.f);
+        cl.p[size_t(i * cl.rows + j)] = pos;
       }
-      path[j].p = base[j] + off;
-    }
-    if (waveAmp > 0.f || floating) limitCurvature(hw * 1.15f);  // the motion can bend it again
-    // 5. smooth and fine (Chaikin, twice: the corners are cut, never sharpened), keeping both ends
-    for (int it = 0; it < 2; ++it) {
-      tmp.clear();
-      tmp.push_back(path.front());
-      for (size_t i = 0; i + 1 < path.size(); ++i) {
-        const PathPt &a = path[i], &b = path[i + 1];
-        auto mixp = [&](float t) { return PathPt{a.p * (1 - t) + b.p * t, a.age * (1 - t) + b.age * t, a.w * (1 - t) + b.w * t, a.dist * (1 - t) + b.dist * t}; };
-        tmp.push_back(mixp(0.25f));
-        tmp.push_back(mixp(0.75f));
-      }
-      tmp.push_back(path.back());
-      path.swap(tmp);
-    }
-    const size_t m2 = path.size();
-    alphas.resize(m2);
-    wfs.resize(m2);
-    for (size_t j = 0; j < m2; ++j) {
-      alphas[j] = gain * std::clamp((1.f - path[j].age / life) * 3.f, 0.f, 1.f);
-      wfs[j] = path[j].w;
-    }
-    // taper: the tail end narrows to a point over the last part of the stroke (Taper sets how long)
-    if (taper > 0.001f && m2 > 2) {
-      float total = 0;
-      for (size_t j = 1; j < m2; ++j) total += length(path[j].p - path[j - 1].p);
-      float len = std::max(1.f, std::min(total * 0.6f, width * mixf(0.5f, 6.f, taper)));
-      float acc = 0;
-      for (size_t j = 0; j < m2; ++j) {
-        if (j) acc += length(path[j].p - path[j - 1].p);
-        if (acc >= len) break;
-        float u = acc / len;
-        wfs[j] *= mixf(1.f, 0.08f + 0.92f * u * (2.f - u), std::min(1.f, taper * 1.5f));
-      }
-    }
-
-    // 6. a strip of quads plus round ends
-    verts.clear();
-    halo.clear();
-    float hh = hw * 1.9f;
-    Vec2 lastL, lastR, lastHL, lastHR;
-    float lastA = 0, lastU = 0;
-    bool any = false;
-    Vec2 firstT, lastT, firstN, lastN;
-    for (size_t i = 0; i < m2; ++i) {
-      Vec2 tan = path[std::min(m2 - 1, i + 1)].p - path[i ? i - 1 : 0].p;
-      float tl = length(tan);
-      if (tl < 1e-4f) {
-        tan = Vec2(1, 0);
-        tl = 1;
-      }
-      tan = tan * (1.f / tl);
-      Vec2 nrm(-tan.y, tan.x);
-      if (i == 0) firstT = tan, firstN = nrm;
-      lastT = tan;
-      lastN = nrm;
-      float wk = wfs[i];
-      Vec2 q = path[i].p;
-      Vec2 L = q + nrm * (hw * wk), R = q - nrm * (hw * wk);
-      Vec2 HL = q + nrm * (hh * wk), HR = q - nrm * (hh * wk);
-      float a = alphas[i];
-      float u = path[i].dist / width;
-      if (i > 0 && (a > 0.002f || lastA > 0.002f)) {
-        any = true;
-        float qv[6][5] = {{lastL.x, lastL.y, 1, lastA, lastU}, {lastR.x, lastR.y, -1, lastA, lastU}, {L.x, L.y, 1, a, u},
-                          {L.x, L.y, 1, a, u},                  {lastR.x, lastR.y, -1, lastA, lastU}, {R.x, R.y, -1, a, u}};
-        for (auto& v : qv) verts.insert(verts.end(), v, v + 5);
-        float h[6][5] = {{lastHL.x, lastHL.y, 1, lastA, lastU}, {lastHR.x, lastHR.y, -1, lastA, lastU}, {HL.x, HL.y, 1, a, u},
-                         {HL.x, HL.y, 1, a, u},                   {lastHR.x, lastHR.y, -1, lastA, lastU}, {HR.x, HR.y, -1, a, u}};
-        for (auto& v : h) halo.insert(halo.end(), v, v + 5);
-      }
-      lastL = L;
-      lastR = R;
-      lastHL = HL;
-      lastHR = HR;
-      lastA = a;
-      lastU = u;
-    }
-    // round ends: the bands carry on straight across a half disc, like the end of a wide brush
-    float u1 = path.back().dist / width, u0 = path.front().dist / width;
-    if (alphas.back() > 0.002f) {
-      cap(verts, path.back().p, lastT, lastN, hw * wfs.back(), alphas.back(), u1, 0.5f * wfs.back());
-      cap(halo, path.back().p, lastT, lastN, hh * wfs.back(), alphas.back(), u1, 0.95f * wfs.back());
-    }
-    if (alphas.front() > 0.002f) {
-      cap(verts, path.front().p, firstT * -1.f, firstN, hw * wfs.front(), alphas.front(), u0, -0.5f * wfs.front());
-      cap(halo, path.front().p, firstT * -1.f, firstN, hh * wfs.front(), alphas.front(), u0, -0.95f * wfs.front());
-    }
-    return any;
+    cl.q = cl.p;
+    cl.hand = v3(p.x, p.y, 0);
+    cl.handVel = Vec2(0, 0);
+    cl.target = p;
+    cl.fade = 0;
+    cl.released = false;
+    cl.seed = seed;
+    cl.spin = hash01(seed) * kTau;
+    cl.order = ++orderCounter;
+    cl.mode = mode;
   }
 
-  // Half disc at an end: out = the direction away from the stroke. across = position across the stroke (-1..1);
-  // along continues past the end by `reach` widths, so the paint texture carries on into the cap.
-  static void cap(std::vector<float>& v, Vec2 c, Vec2 out, Vec2 nrm, float r, float a, float along, float reach) {
-    const int seg = 12;
-    for (int k = 0; k < seg; ++k) {
-      float p0 = kPi * k / seg, p1 = kPi * (k + 1) / seg;
-      Vec2 d0 = nrm * std::cos(p0) + out * std::sin(p0), d1 = nrm * std::cos(p1) + out * std::sin(p1);
-      Vec2 q0 = c + d0 * r, q1 = c + d1 * r;
-      float t[3][5] = {{c.x, c.y, 0, a, along},
-                       {q0.x, q0.y, std::cos(p0), a, along + reach * std::sin(p0)},
-                       {q1.x, q1.y, std::cos(p1), a, along + reach * std::sin(p1)}};
-      for (auto& x : t) v.insert(v.end(), x, x + 5);
-    }
-  }
-
-  // Smooths `path` where it turns tighter than radius rmin, keeping both ends in place.
-  void limitCurvature(float rmin) {
-    const size_t m = path.size();
-    if (m < 3) return;
-    for (int it = 0; it < 60; ++it) {
-      bool changed = false;
-      for (size_t i = 1; i + 1 < m; ++i) {
-        Vec2 a = path[i].p - path[i - 1].p, b = path[i + 1].p - path[i].p;
-        float la = length(a), lb = length(b);
-        if (la < 1e-4f || lb < 1e-4f) continue;
-        float cosT = std::clamp((a.x * b.x + a.y * b.y) / (la * lb), -1.f, 1.f);
-        float turn = std::acos(cosT);
-        float span = 0.5f * (la + lb);
-        if (turn * rmin > span * 1.02f + 1e-3f) {  // radius = span / turn is below rmin
-          path[i].p = path[i].p * 0.4f + (path[i - 1].p + path[i + 1].p) * 0.3f;
-          changed = true;
+  // one simulation step: forces (gravity, air on each triangle), then the springs, then the held edge
+  void step(Cloth& cl, float h, float g, float wind, float stiff, float twist, float px, bool silk, bool holding) {
+    int C = cl.cols, R = cl.rows;
+    auto at = [&](int i, int j) -> Vec3& { return cl.p[size_t(i * R + j)]; };
+    // the moving air: the wind blows gently against the motion, with gusts (flags flap, silk floats)
+    float t = clock;
+    Vec3 air = v3(-cl.handVel.x * 0.15f, -cl.handVel.y * 0.15f, 0.f);
+    air = air + v3((gust(t * 0.7f, cl.seed) - 0.5f) * 500.f, (gust(t * 0.5f, cl.seed + 9u) - 0.35f) * 300.f,
+                   (gust(t * 1.3f, cl.seed + 17u) - 0.5f) * 600.f) * (wind * px);
+    std::vector<Vec3>& acc = scratch;
+    acc.assign(cl.p.size(), v3(0, -g, 0));
+    // aerodynamic drag on each triangle: pushes along its normal by how much air hits it (this makes the flapping)
+    float kAir = mixf(0.4f, 2.6f, wind) * (silk ? 1.4f : 1.f);
+    for (int i = 0; i + 1 < C; ++i)
+      for (int j = 0; j + 1 < R; ++j) {
+        int idx[2][3] = {{i * R + j, (i + 1) * R + j, i * R + j + 1}, {(i + 1) * R + j, (i + 1) * R + j + 1, i * R + j + 1}};
+        for (auto& tri : idx) {
+          Vec3 a = cl.p[size_t(tri[0])], b = cl.p[size_t(tri[1])], d = cl.p[size_t(tri[2])];
+          Vec3 va = (a - cl.q[size_t(tri[0])]) + (b - cl.q[size_t(tri[1])]) + (d - cl.q[size_t(tri[2])]);
+          va = va * (1.f / (3.f * std::max(h, 1e-4f)));
+          Vec3 n = cross3(b - a, d - a);
+          float area = len3(n);
+          if (area < 1e-6f) continue;
+          n = n * (1.f / area);
+          Vec3 rel = air - va;
+          float f = dot3(n, rel) * kAir * 0.5f;
+          Vec3 F = n * (f * std::min(1.f, area / (cl.rest * cl.restAcross + 1e-3f)) * 0.33f);
+          for (int k = 0; k < 3; ++k) acc[size_t(tri[k])] = acc[size_t(tri[k])] + F;
         }
       }
-      if (!changed) break;
+    // integrate (verlet with a little damping: heavier cloth = more damping)
+    float damp = mixf(0.995f, 0.975f, stiff);
+    for (size_t k = 0; k < cl.p.size(); ++k) {
+      Vec3 cur = cl.p[k];
+      Vec3 vel = (cur - cl.q[k]) * damp;
+      cl.p[k] = cur + vel + acc[k] * (h * h);
+      cl.q[k] = cur;
     }
+    // springs: along, across, diagonals (shear) and every second point (bending: stiffness)
+    int iters = silk ? 10 : 8;
+    float bendK = mixf(0.02f, 0.5f, stiff);
+    auto link = [&](Vec3& a, Vec3& b, float rest, float k) {
+      Vec3 d = b - a;
+      float l = len3(d);
+      if (l < 1e-5f) return;
+      Vec3 corr = d * ((l - rest) / l * 0.5f * k);
+      a = a + corr;
+      b = b - corr;
+    };
+    float diag = std::sqrt(cl.rest * cl.rest + cl.restAcross * cl.restAcross);
+    for (int it = 0; it < iters; ++it) {
+      for (int i = 0; i < C; ++i)
+        for (int j = 0; j < R; ++j) {
+          if (i + 1 < C) link(at(i, j), at(i + 1, j), cl.rest, 1.f);
+          if (j + 1 < R) link(at(i, j), at(i, j + 1), cl.restAcross, 1.f);
+          if (i + 1 < C && j + 1 < R) {
+            link(at(i, j), at(i + 1, j + 1), diag, 0.6f);
+            link(at(i + 1, j), at(i, j + 1), diag, 0.6f);
+          }
+          if (i + 2 < C) link(at(i, j), at(i + 2, j), cl.rest * 2.f, bendK);
+          if (j + 2 < R) link(at(i, j), at(i, j + 2), cl.restAcross * 2.f, bendK);
+        }
+      // the held edge
+      if (holding || !silk) pin(cl, twist, silk, holding);
+    }
+  }
+
+  // the held column follows the hand: FLAG = an upright pole, SILK = a short stick that turns (twist)
+  void pin(Cloth& cl, float twist, bool silk, bool holding) {
+    int R = cl.rows;
+    if (!holding && silk) return;  // let go: a silk ribbon flies free
+    float span = cl.restAcross * float(R - 1);
+    Vec3 dir;
+    if (silk) {
+      // the stick turns around the direction of travel: the strand spirals
+      float a = cl.spin;
+      Vec2 mv = length(cl.handVel) > 1.f ? cl.handVel * (1.f / length(cl.handVel)) : Vec2(1, 0);
+      Vec2 perp(-mv.y, mv.x);
+      dir = v3(perp.x * std::cos(a), perp.y * std::cos(a), std::sin(a));
+      (void)twist;
+    } else {
+      dir = v3(0, 1, 0);  // the pole stands up
+    }
+    for (int j = 0; j < R; ++j) {
+      float o = (float(j) / float(R - 1) - 0.5f) * span;
+      Vec3 p = cl.hand + dir * o;
+      cl.p[size_t(j)] = p;
+    }
+  }
+
+  // the triangles of one copy (mirror) of a cloth
+  void emit(const Cloth& cl, Vec2 head0, Vec2 head, const Mat2& m, float alpha) {
+    int C = cl.cols, R = cl.rows;
+    auto P = [&](int i, int j) { return cl.p[size_t(i * R + j)]; };
+    auto nrm = [&](int i, int j) {
+      Vec3 du = P(std::min(i + 1, C - 1), j) - P(std::max(i - 1, 0), j);
+      Vec3 dv = P(i, std::min(j + 1, R - 1)) - P(i, std::max(j - 1, 0));
+      return norm3(cross3(du, dv));
+    };
+    float det = m.a * m.d - m.b * m.c;
+    auto put = [&](int i, int j) {
+      Vec3 p = P(i, j);
+      Vec2 d = m * Vec2(p.x - head0.x, p.y - head0.y);
+      Vec3 n = nrm(i, j);
+      Vec2 n2 = m * Vec2(n.x, n.y);
+      float nz = det < 0 ? -n.z : n.z;
+      verts.insert(verts.end(), {head.x + d.x, head.y + d.y, n2.x, n2.y, nz, float(i) / float(C - 1),
+                                 float(j) / float(R - 1), alpha});
+    };
+    for (int i = 0; i + 1 < C; ++i)
+      for (int j = 0; j + 1 < R; ++j) {
+        put(i, j);
+        put(i + 1, j);
+        put(i, j + 1);
+        put(i + 1, j);
+        put(i + 1, j + 1);
+        put(i, j + 1);
+      }
   }
 
   Program prog;
   GLuint vao = 0, vbo = 0;
-  std::map<int, Stroke> strokes;
-  std::vector<float> verts, halo;
-  std::vector<PathPt> path, tmp;
-  std::vector<Vec2> base;
-  std::vector<float> alphas, wfs;
   Target canvas;
+  std::map<int, Cloth> cloths;
+  std::vector<Vec3> scratch;
+  std::vector<float> verts;
   float clock = 0;
-  int orderCounter = 0, retiredKey = -1;
+  int orderCounter = 0, retiredKey = -1000;
 };
 
 }  // namespace

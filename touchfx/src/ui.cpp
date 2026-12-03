@@ -260,7 +260,18 @@ void EffectParams(App& a) {
   switch (l.effect) {
     case FX_FLUID: {
       FluidSettings& f = l.fluid;
-      SectionLabel("FLUID / SMOKE");
+      SectionLabel("FLUID / SMOKE: LOOK");
+      static const char* looks[] = {"CLASSIC", "INK", "SMOKE", "FLAME", "NEBULA", "GALAXY",
+                                    "AURORA", "LAVA", "MARBLE", "VORTEX", "JET", "PULSE"};
+      Choice("flook", looks, FLOOK_COUNT, &f.look, 4, 40 * s);
+      static const char* lhelp[] = {
+          "Coloured smoke, colours from the colour mode.", "Deep ink in water, palette dark to bright.",
+          "Soft glowing smoke.", "Rises and burns: a hot core in the palette's high colour.",
+          "Gas clouds with twinkling stars inside.", "Spiral arms wound around each finger, with stars.",
+          "Curtains of light streaked upwards.", "Molten blobs with a dark crust.",
+          "Swirls with marble veins.", "The liquid winds around each finger.",
+          "A thin fast stream from the finger.", "Rings pushed out on every beat."};
+      Hint(lhelp[std::clamp(f.look, 0, FLOOK_COUNT - 1)]);
       Pct("Size", &f.size);
       Pct("Force", &f.force);
       Pct("Swirl", &f.swirl);
@@ -271,7 +282,18 @@ void EffectParams(App& a) {
     }
     case FX_PARTICLES: {
       ParticleSettings& p = l.particles;
-      SectionLabel("PARTICLES");
+      SectionLabel("PARTICLES: LOOK");
+      static const char* looks[] = {"CLASSIC", "SPARKLE", "STARDUST", "BURST",  "SPARKLER", "FOUNTAIN", "RAIN",
+                                    "SNOW",    "EMBERS",  "FIREFLIES", "MAGNET", "WARP",    "SWARM",    "COMET"};
+      Choice("plook", looks, PLOOK_COUNT, &p.look, 4, 40 * s);
+      static const char* lhelp[] = {
+          "Glowing dots sprayed from the fingers.", "Twinkling glitter around the fingers.",
+          "Glinting dust left along your path.", "Explodes from each finger on every beat.",
+          "Hot sparks flying off, falling.", "A jet up that falls back down.", "Falling streaks from the fingers.",
+          "Flakes drifting down.", "Glowing embers rising and flickering.", "Wandering lights that pulse.",
+          "Dust from everywhere pulled into orbit around the fingers.", "Streaks flying out from the fingers.",
+          "A swarm that follows the fingers.", "Long burning tails behind the fingers."};
+      Hint(lhelp[std::clamp(p.look, 0, PLOOK_COUNT - 1)]);
       Pct("Amount", &p.amount);
       Pct("Size", &p.size);
       Pct("Life", &p.life);
@@ -359,21 +381,21 @@ void EffectParams(App& a) {
     case FX_RIBBONS: {
       RibbonSettings& p = l.ribbons;
       SectionLabel("RIBBONS");
-      Hint("Each finger paints a wide stroke of parallel colour bands (palette low, mid, high). The tail waves "
-           "gently and fades after the Length time.");
-      static const char* motions[] = {"STAY", "FLOAT"};
+      Hint("Each finger holds a piece of fabric: it hangs, flaps in the air and folds as you move. "
+           "Lift the finger and it lets go and fades.");
+      static const char* motions[] = {"FLAG", "SILK"};
       Choice("rmotion", motions, RIBBON_MOTION_COUNT, &p.motion, 0, 40 * s);
-      Hint(p.motion == RIBBON_STAY ? "STAY: the paint stays where you drew it and ripples gently (Wave 0 = still)."
-                                   : "FLOAT: the tail sways and drifts away softly as it fades.");
-      IntSlider("Bands", &p.bands, 2, 6);
+      Hint(p.motion == RIBBON_FLAG ? "FLAG: a wide piece of fabric hanging from a pole at your finger."
+                                   : "SILK: a long strand held by one end, like a gymnastics ribbon.");
+      IntSlider("Stripes", &p.bands, 1, 6);
       Pct("Length", &p.length);
       Pct("Width", &p.width);
-      Pct("Wave", &p.wave);
-      Pct("Flow", &p.flow);
+      Pct("Wind", &p.wave);
+      Pct("Gravity", &p.flow);
+      Pct("Stiffness (silk .. heavy)", &p.brush);
+      Pct("Twist", &p.taper);
+      Pct("Shine (matte .. satin)", &p.paint);
       Pct("Smoothing", &p.smooth);
-      Pct("Brush (thinner when fast)", &p.brush);
-      Pct("Taper", &p.taper);
-      Pct("Paint (0 = clean graphic)", &p.paint);
       Pct("Glow", &p.glow);
       if (ImGui::Button("RESET RIBBONS", ImVec2(-1, 40 * s))) p = RibbonSettings();
       break;
@@ -1392,6 +1414,63 @@ void LookTab(App& a) {
 }
 
 // ---------------------------------------------------------------------------
+// ---- OUTPUT FX: 4 slots applied to the final picture, in order ----
+void OutputFxPanel(App& a) {
+  float s = S();
+  float sp = ImGui::GetStyle().ItemSpacing.x;
+  OutputFxSettings& ofx = a.st.look.outFx;
+  ofx.slots.resize(kOutFxSlots);
+  static int sel = 0;
+  sel = std::clamp(sel, 0, kOutFxSlots - 1);
+  Hint("Effects on the final picture: the screen, NDI, Spout and the preview. They run in order 1 to 4. "
+       "Scenes and cues store them.");
+  float w = (ImGui::GetContentRegionAvail().x - sp * (kOutFxSlots - 1)) / kOutFxSlots;
+  ImGui::PushFont(a.fontSmall);
+  for (int i = 0; i < kOutFxSlots; ++i) {
+    if (i) ImGui::SameLine();
+    const OutFxSlot& f = ofx.slots[size_t(i)];
+    char lbl[64];
+    std::snprintf(lbl, sizeof(lbl), "%d  %s\n%s##ofxslot%d", i + 1, kOutFxNames[f.type], f.on ? "ON" : "off", i);
+    ImVec4 col = f.on ? kAccent : ImVec4(0.35f, 0.35f, 0.4f, 1.f);
+    if (Toggle(lbl, sel == i || f.on, ImVec2(w, 52 * s), sel == i ? col : ImVec4(col.x * 0.55f, col.y * 0.55f, col.z * 0.55f, 1.f)))
+      sel = i;
+  }
+  ImGui::PopFont();
+  OutFxSlot& f = ofx.slots[size_t(sel)];
+  ImGui::PushID(sel);
+  char onl[32];
+  std::snprintf(onl, sizeof(onl), "SLOT %d", sel + 1);
+  OnOff(onl, &f.on, 46 * s);
+  SectionLabel("EFFECT");
+  int t = f.type;
+  if (Choice("ofxtype", kOutFxNames, OFX_COUNT, &t, 2, 42 * s)) {
+    f.type = t;
+    f.mode = 0;
+  }
+  const OutFxInfo& in = outFxInfo(f.type);
+  if (in.modeCount > 1) {
+    f.mode = std::clamp(f.mode, 0, in.modeCount - 1);
+    Choice("ofxmode", in.modes, in.modeCount, &f.mode, 0, 42 * s);
+  }
+  static const float kDef = 0.5f, kZero = 0.f;
+  char buf[32];
+  std::snprintf(buf, sizeof(buf), "%.0f %%", f.amount * 100.f);
+  TouchSliderDef(in.amount, &f.amount, 0.f, 1.f, buf, &kDef);
+  if (in.a) {
+    std::snprintf(buf, sizeof(buf), "%.0f %%", f.a * 100.f);
+    TouchSliderDef(in.a, &f.a, 0.f, 1.f, buf, f.type == OFX_PIXELATE ? &kZero : &kDef);
+  }
+  if (in.b) {
+    std::snprintf(buf, sizeof(buf), "%.0f %%", f.b * 100.f);
+    TouchSliderDef(in.b, &f.b, 0.f, 1.f, buf, f.type == OFX_PIXELATE || f.type == OFX_RGBSPLIT ? &kZero : &kDef);
+  }
+  OnOff("PULSE ON THE BEAT", &f.beat, 44 * s);
+  ImGui::Dummy(ImVec2(0, 6 * s));
+  if (ImGui::Button("ALL OUTPUT FX OFF", ImVec2(-1, 44 * s)))
+    for (OutFxSlot& o : ofx.slots) o.on = false;
+  ImGui::PopID();
+}
+
 void LivePanel(App& a) {
   Look& l = a.st.look;
   float s = S();
@@ -1472,12 +1551,28 @@ void LivePanel(App& a) {
   // ---- layer: FRONT (played with the fingers) or BACK (background) ----
   BgLayer& bg = l.bg;
   {
-    float lw = (ImGui::GetContentRegionAvail().x - sp) / 2;
+    float lw = (ImGui::GetContentRegionAvail().x - sp * 2) / 3;
     if (Toggle("FRONT", a.layerEdit == 0, ImVec2(lw, 40 * s))) a.layerEdit = 0;
     ImGui::SameLine();
     char bl[64];
     std::snprintf(bl, sizeof(bl), "BACK: %s%s", bg.on ? kEffectNames[bg.effect] : "OFF", "##backbtn");
     if (Toggle(bl, a.layerEdit == 1, ImVec2(lw, 40 * s), kBack)) a.layerEdit = 1;
+    ImGui::SameLine();
+    int nOn = 0;
+    for (const OutFxSlot& f : l.outFx.slots) nOn += f.on ? 1 : 0;
+    char ol[48];
+    std::snprintf(ol, sizeof(ol), nOn ? "OUTPUT FX (%d)##ofxbtn" : "OUTPUT FX##ofxbtn", nOn);
+    if (Toggle(ol, a.layerEdit == 2 || nOn > 0, ImVec2(lw, 40 * s),
+               a.layerEdit == 2 ? ImVec4(0.95f, 0.3f, 0.75f, 1.f) : ImVec4(0.5f, 0.18f, 0.4f, 1.f)))
+      a.layerEdit = 2;
+  }
+  if (a.layerEdit == 2) {
+    ImGui::BeginChild("##live", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding);
+    OutputFxPanel(a);
+    ImGui::EndChild();
+    return;
+  }
+  {
     if (editingBack()) {
       if (Toggle(bg.on ? "ON" : "OFF", bg.on, ImVec2(90 * s, 40 * s), kBack)) bg.on = !bg.on;
       ImGui::SameLine();

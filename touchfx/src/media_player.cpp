@@ -599,3 +599,5 @@ void ClipOverride::apply(ClipSettings& s) const {
   if (saturation >= 0) s.saturation = saturation;
   if (blur >= 0) s.blur = blur;
 }
+
+void MediaPlayer::releasePreview() { pre_.reset(); }

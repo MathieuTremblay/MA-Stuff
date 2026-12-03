@@ -388,8 +388,21 @@ void action(App& a) {
     l.mirror = irnd(0, MIRROR_COUNT - 1);
     l.grid.mode = irnd(0, GRID_COUNT - 1);
     l.spectrum.mode = irnd(0, SPEC_COUNT - 1);
-    l.ribbons.bands = irnd(2, 6);
-    if (chance(0.3f)) l.effect = chance(0.5f) ? FX_SPECTRUM : (chance(0.5f) ? FX_RIBBONS : FX_GRID);
+    l.ribbons.bands = irnd(1, 6);
+    l.ribbons.motion = irnd(0, RIBBON_MOTION_COUNT - 1);
+    l.fluid.look = irnd(0, FLOOK_COUNT - 1);
+    l.particles.look = irnd(0, PLOOK_COUNT - 1);
+    for (OutFxSlot& f : l.outFx.slots) {  // output effects: some on, any kind
+      f.on = chance(0.3f);
+      f.type = irnd(0, OFX_COUNT - 1);
+      f.mode = irnd(0, 3);
+      f.amount = rnd(0.f, 1.f);
+      f.a = rnd(0.f, 1.f);
+      f.b = rnd(0.f, 1.f);
+      f.beat = chance(0.3f);
+    }
+    if (chance(0.2f)) a.layerEdit = 2;
+    if (chance(0.3f)) l.effect = chance(0.3f) ? FX_SPECTRUM : (chance(0.4f) ? FX_RIBBONS : (chance(0.5f) ? FX_FLUID : FX_PARTICLES));
     l.grid.bulb = chance(0.5f) ? rnd() : 0.f;
     l.lasers.swingMode = irnd(0, SWING_COUNT - 1);
     if (chance(0.3f)) l.colorMode = COLOR_VIDEO;
@@ -462,7 +475,7 @@ void action(App& a) {
   } else if (r < 72) {
     a.st.tab = irnd(0, 2);
     a.st.settingsTab = irnd(0, ST_COUNT - 1);
-    a.layerEdit = irnd(0, 1);
+    a.layerEdit = irnd(0, 2);
     count("tabs");
   } else if (r < 78) {
     if (chance(0.5f)) a.wantClear = true;

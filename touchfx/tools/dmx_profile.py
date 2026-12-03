@@ -114,11 +114,14 @@ def CH(name, field, names, values=None, default=0, special=None):
 ONOFF = ["Off", "On"]
 # Effects in the order of the effect buttons (= order on the Effect channel). C++ enum, display name, ...
 FX2 = [
-    ("FX_FLUID", "Fluid", None, None, None,
+    ("FX_FLUID", "Fluid", CH("Look", "fluid.look", ["Classic", "Ink", "Smoke", "Flame", "Nebula", "Galaxy", "Aurora",
+                                                    "Lava", "Marble", "Vortex", "Jet", "Pulse"]), None, None,
      [P("Size", "fluid.size", .4), P("Force", "fluid.force", .5), P("Swirl", "fluid.swirl", .4),
       P("Trail", "fluid.trail", .6), P("Intensity", "fluid.intensity", .5)]),
     ("FX_PARTICLES", "Particles", CH("Strobe", "particles.strobe", ["Strobe off", "Strobe sync", "Strobe sparkle"]),
-     CH("Strobe rate", "particles.strobeRate", RATES, default=3), None,
+     CH("Strobe rate", "particles.strobeRate", RATES, default=3),
+     CH("Look", "particles.look", ["Classic", "Sparkle", "Stardust", "Burst", "Sparkler", "Fountain", "Rain", "Snow",
+                                   "Embers", "Fireflies", "Magnet", "Warp", "Swarm", "Comet"]),
      [P("Amount", "particles.amount", .6), P("Size", "particles.size", .5), P("Life", "particles.life", .5),
       P("Speed", "particles.speed", .4), P("Spread", "particles.spread", .6),
       P("Gravity", "particles.gravity", .5, note="50% = none"), P("Trail", "particles.trail", .3)]),
@@ -126,11 +129,11 @@ FX2 = [
      [P("Amount", "sparkles.amount", .5), P("Size", "sparkles.size", .5), P("Spread", "sparkles.spread", .35),
       P("Twinkle", "sparkles.twinkle", .5), P("Life", "sparkles.life", .5), P("Drift", "sparkles.drift", .25),
       P("Rays", "sparkles.rays", .6), P("Trail", "sparkles.trail", .1)]),
-    ("FX_RIBBONS", "Ribbons", CH("Ribbon motion", "ribbons.motion", ["Stay", "Float"]), None, None,
-     [P("Bands", "ribbons.bands", 4, 2, 6), P("Length", "ribbons.length", .5), P("Width", "ribbons.width", .5),
-      P("Wave", "ribbons.wave", .4), P("Flow", "ribbons.flow", .4), P("Glow", "ribbons.glow", 0),
-      P("Smoothing", "ribbons.smooth", .45), P("Brush", "ribbons.brush", .5), P("Taper", "ribbons.taper", .5),
-      P("Paint", "ribbons.paint", .7)]),
+    ("FX_RIBBONS", "Ribbons", CH("Fabric", "ribbons.motion", ["Flag", "Silk"]), None, None,
+     [P("Stripes", "ribbons.bands", 3, 1, 6), P("Length", "ribbons.length", .5), P("Width", "ribbons.width", .5),
+      P("Wind", "ribbons.wave", .45), P("Gravity", "ribbons.flow", .45), P("Glow", "ribbons.glow", 0),
+      P("Smoothing", "ribbons.smooth", .3), P("Stiffness", "ribbons.brush", .4), P("Twist", "ribbons.taper", .4),
+      P("Shine", "ribbons.paint", .6)]),
     ("FX_FIREWORKS", "Fireworks", None, CH("Launch rate", "fireworks.rate", RATES, default=2),
      CH("Rockets", "fireworks.rockets", ONOFF, default=1),
      [P("Size", "fireworks.size", .5), P("Amount", "fireworks.amount", .5), P("Gravity", "fireworks.gravity", .5),
@@ -736,7 +739,9 @@ def doc_v2():
         L.append(f"| {ch} | {geo} | {c['name']} | {v2_values_text(c)} |")
     L += ["", "### Effects: Mode, Option 1, Option 2 and Params (both layers)", "",
           "Choices use 0-9 keep, then equal slots from 10 to 249 in the order listed. Params are 0-100 % unless a "
-          "range is given.", "",
+          "range is given. **0 = TouchFX's own value** on Params, Fade time, Glow, Glow size, Saturation, Brightness "
+          "and Back motion (1 = the lowest value), so a console connecting with its channels at 0 leaves the look "
+          "alone. Back level 0 turns the Back layer off only when the console moves it there.", "",
           "| Effect (Effect channel) | Mode | Option 1 | Option 2 | " + " | ".join(f"P{i}" for i in range(1, NPARAM2 + 1)) + " |",
           "|---" * (4 + NPARAM2) + "|"]
     for (enum, name, mode, o1, o2, params), (a, b) in zip(FX2, slot_ranges(len(FX2))):

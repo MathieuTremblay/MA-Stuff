@@ -55,6 +55,7 @@ class MediaPlayer {
   // MEDIA window: a clip shown in the preview monitor (with its settings), not on the output
   void updatePreview(const MediaEnv& env, const std::string& clip, float dt, int w, int h);
   GLuint preview() const { return prev_.tex; }
+  void releasePreview();  // the MEDIA window closed: stop the preview clip
   void restart();         // the playing clip starts again from its In point
   void snapNext();        // the next clip change cuts (FLASH scenes)
   void resumeNext();      // the next clip carries on where it was (FLASH released: back as it was)

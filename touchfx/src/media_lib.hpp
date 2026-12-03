@@ -66,18 +66,25 @@ class FileThumbs {
   // Info for a file (asks for it in the background when missing; the most recent requests go first).
   const Info& get(const std::string& path, uint64_t size, long long mtime);
   void update();  // main thread, every frame
-  int pending() const { return int(queue_.size()) + (busy_ ? 1 : 0); }
+  int pending() const;
 
  private:
   struct Item {
     std::string path, key;
     Info info;
   };
+  // several FFmpeg jobs at once (a folder of videos fills in several times faster)
+  struct Worker {
+    Process proc;
+    bool busy = false;
+    int step = 0;
+    std::string cur;
+  };
+  static constexpr int kWorkers = 4;
+  void updateWorker(Worker& w);
+  bool working(const std::string& key) const;
   std::string dir_;
   std::map<std::string, Item> items_;  // by key
   std::deque<std::string> queue_;
-  Process proc_;
-  bool busy_ = false;
-  int step_ = 0;
-  std::string cur_;
+  Worker workers_[kWorkers];
 };

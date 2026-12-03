@@ -14,9 +14,9 @@ const float kSpeedMults[kNumSpeedMults] = {0.25f, 0.5f, 1.f, 2.f, 4.f};
 const char* const kSpeedMultLabels[kNumSpeedMults] = {"x1/4", "x1/2", "x1", "x2", "x4"};
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Palette, name, low, mid, high)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FluidSettings, size, force, swirl, trail, intensity)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FluidSettings, size, force, swirl, trail, intensity, look)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ParticleSettings, amount, size, life, speed, spread, gravity,
-                                                trail, strobe, strobeRate)
+                                                trail, strobe, strobeRate, look)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(KaleidoSettings, segments, rotation, zoom, warp, brush, trail)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LaserSettings, mode, beams, rotation, spread, swing, width, glow, length,
                                                 trail, chase, swingMode, scatter)
@@ -43,12 +43,14 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FxParams, fluid, particles, kale
                                                 spectrum, grid)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BgLayer, on, effect, level, followTouch, source, blend, mirror, ownColors,
                                                 palette, colorMode, speedMult, motion, fx)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(OutFxSlot, on, type, mode, amount, a, b, beat)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(OutputFxSettings, slots)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Look, effect, fluid, particles, kaleido, lasers, strobe, sparkles, ripples,
                                                 ribbons, geometry, tunnel, video, plexus, fireworks, starfield,
                                                 spectrum, grid, post,
                                                 mirror, releaseFx, fadeFx, useCustom, custom,
                                                 release, fadeTime, colorMode, palette, brightness, bpm, speedMult, bg,
-                                                mediaClip)
+                                                mediaClip, outFx)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ClipSettings, play, in, out, speed, reverse, beatSync, beats, scale,
                                                 scaleX, scaleY, posX, posY, rotation, flipH, flipV, cropL, cropR, cropT,
                                                 cropB, gamma, hue, saturation, blur, transition, transTime)
@@ -115,6 +117,14 @@ static void sanitizeParams(Look& l);
 
 static void sanitizeLook(Look& l) {
   sanitizeParams(l);
+  l.outFx.slots.resize(kOutFxSlots);
+  for (OutFxSlot& f : l.outFx.slots) {
+    clampRef(f.type, 0, OFX_COUNT - 1);
+    clampRef(f.mode, 0, 3);
+    clampRef(f.amount, 0.f, 1.f);
+    clampRef(f.a, 0.f, 1.f);
+    clampRef(f.b, 0.f, 1.f);
+  }
   // background layer: same limits on its own copy of the effect settings
   BgLayer& b = l.bg;
   clampRef(b.effect, 0, FX_COUNT - 1);
@@ -162,7 +172,9 @@ static void sanitizeParams(Look& l) {
   clampRef(l.lasers.swingMode, 0, SWING_COUNT - 1);
   clampRef(l.strobe.shape, 0, STROBE_COUNT - 1);
   clampRef(l.strobe.rate, 0, kNumDivisions - 1);
-  clampRef(l.ribbons.bands, 2, 6);
+  clampRef(l.ribbons.bands, 1, 6);
+  clampRef(l.fluid.look, 0, FLOOK_COUNT - 1);
+  clampRef(l.particles.look, 0, PLOOK_COUNT - 1);
   clampRef(l.ribbons.motion, 0, RIBBON_MOTION_COUNT - 1);
   clampRef(l.geometry.shape, 0, SHAPE_COUNT - 1);
   clampRef(l.geometry.rate, 0, kNumDivisions - 1);

@@ -282,9 +282,9 @@ inline int dmx2Slot(int v, int n) {
 // number of named choices of Mode (0), Option 1 (1), Option 2 (2) for an effect
 inline int dmx2ChoiceCount(int fx, int which) {
   static const int n[3][kDmx2FxCount] = {
-      {0, 3, 0, 2, 0, 0, 0, 0, 6, 7, 7, 7, 0, 7, 12, 9},
+      {12, 3, 0, 2, 0, 0, 0, 0, 6, 7, 7, 7, 0, 7, 12, 9},
       {0, 6, 0, 0, 6, 0, 0, 0, 4, 3, 2, 6, 2, 2, 2, 8},
-      {0, 0, 0, 0, 2, 0, 0, 0, 4, 2, 0, 0, 0, 0, 0, 2}};
+      {0, 14, 0, 0, 2, 0, 0, 0, 4, 2, 0, 0, 0, 0, 0, 2}};
   for (int i = 0; i < kDmx2FxCount; ++i)
     if (kDmx2Effects[i] == fx) return n[which][i];
   return 0;
@@ -294,6 +294,11 @@ inline int dmx2ChoiceCount(int fx, int which) {
 inline void dmx2SetChoice(Look& l, int fx, int which, int slot) {
   if (slot < 0) return;
   if (which == 0) switch (fx) {
+    case FX_FLUID: {
+      static const int v[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+      if (slot < 12) l.fluid.look = decltype(l.fluid.look)(v[slot]);
+      break;
+    }
     case FX_PARTICLES: {
       static const int v[] = {0, 1, 2};
       if (slot < 3) l.particles.strobe = decltype(l.particles.strobe)(v[slot]);
@@ -396,6 +401,11 @@ inline void dmx2SetChoice(Look& l, int fx, int which, int slot) {
     default: break;
   }
   if (which == 2) switch (fx) {
+    case FX_PARTICLES: {
+      static const int v[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
+      if (slot < 14) l.particles.look = decltype(l.particles.look)(v[slot]);
+      break;
+    }
     case FX_FIREWORKS: {
       static const int v[] = {0, 1};
       if (slot < 2) l.fireworks.rockets = decltype(l.fireworks.rockets)(v[slot]);
@@ -461,7 +471,7 @@ inline void dmx2SetParam(Look& l, int fx, int index, int v) {
       break;
     case FX_RIBBONS:
       switch (index) {
-        case 0: l.ribbons.bands = 2 + int(t * 4 + 0.5f); break;
+        case 0: l.ribbons.bands = 1 + int(t * 5 + 0.5f); break;
         case 1: l.ribbons.length = t; break;
         case 2: l.ribbons.width = t; break;
         case 3: l.ribbons.wave = t; break;

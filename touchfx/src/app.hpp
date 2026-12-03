@@ -17,6 +17,7 @@
 #include "effects.hpp"
 #include "ndi.hpp"
 #include "post.hpp"
+#include "outfx.hpp"
 #include "testpattern.hpp"
 #include "spout_out.hpp"
 #include "state.hpp"
@@ -76,6 +77,7 @@ struct App {
   SpoutOut spout;
   Target out;    // final 8-bit output (preview, NDI, external display)
   Post post;
+  OutputFx outFx;  // the LIVE tab's OUTPUT FX chain on the final picture
 
   // NDI readback
   NdiSender ndi;
@@ -99,7 +101,7 @@ struct App {
     float phase = 0;
   } bgPts[3];
   std::vector<Emitter> bgLive;
-  int layerEdit = 0;        // which layer the LIVE tab edits: 0 FRONT, 1 BACK
+  int layerEdit = 0;        // which layer the LIVE tab edits: 0 FRONT, 1 BACK, 2 OUTPUT FX
   bool wantClearBg = false;
   double lastClear = -10;   // CLEAR twice within a second clears the background too
   bool uiBlocksCanvas = false;  // a pop-up is open: canvas taps are ignored

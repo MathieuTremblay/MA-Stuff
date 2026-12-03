@@ -103,6 +103,9 @@ void applyV2(App& a, float dt) {
     present[c.fn] = true;
   }
   auto changed = [&](DmxFn2 f) { return present[f] && (d.lock || !a.dmxPrimed || vals[f] != a.dmxLast2[f]); };
+  // value channels (params, glow, fade time...): 0 = TouchFX's own value, so a console that connects with its
+  // channels at 0 (fixture not in a cue) leaves the look alone
+  auto changedV = [&](DmxFn2 f) { return changed(f) && vals[f] != 0; };
   auto slot = [&](DmxFn2 f, int n) { return present[f] ? dmx2Slot(vals[f], n) : -1; };
   Look& l = a.st.look;
   BgLayer& bg = l.bg;
@@ -180,10 +183,10 @@ void applyV2(App& a, float dt) {
   if (changed(D2_M_AUDIO) && (s = slot(D2_M_AUDIO, 2)) >= 0) a.st.audio.enabled = s == 1;
   if (changed(D2_M_AUTOPLAY) && (s = slot(D2_M_AUTOPLAY, 2)) >= 0) a.st.audio.autoPlay = s == 1;
   if (changed(D2_M_FREEZE) && (s = slot(D2_M_FREEZE, 2)) >= 0) a.video.setFrozen(s == 1);
-  if (changed(D2_M_GLOW)) l.post.bloom = vals[D2_M_GLOW] / 255.f;
-  if (changed(D2_M_GLOWSIZE)) l.post.bloomSize = vals[D2_M_GLOWSIZE] / 255.f;
-  if (changed(D2_M_SAT)) l.post.saturation = vals[D2_M_SAT] / 255.f;
-  if (changed(D2_M_BRIGHT)) l.brightness = vals[D2_M_BRIGHT] / 255.f * 2.f;
+  if (changedV(D2_M_GLOW)) l.post.bloom = vals[D2_M_GLOW] / 255.f;
+  if (changedV(D2_M_GLOWSIZE)) l.post.bloomSize = vals[D2_M_GLOWSIZE] / 255.f;
+  if (changedV(D2_M_SAT)) l.post.saturation = vals[D2_M_SAT] / 255.f;
+  if (changedV(D2_M_BRIGHT)) l.brightness = vals[D2_M_BRIGHT] / 255.f * 2.f;
 
   // ---- front layer ----
   if (changed(D2_F_EFFECT) && (s = slot(D2_F_EFFECT, kDmx2FxCount)) >= 0 && kDmx2Effects[s] != l.effect) {
@@ -195,9 +198,9 @@ void applyV2(App& a, float dt) {
       dmx2SetChoice(l, l.effect, w, slot(fch[w], dmx2ChoiceCount(l.effect, w)));
   const DmxFn2 fp[10] = {D2_F_P1, D2_F_P2, D2_F_P3, D2_F_P4, D2_F_P5, D2_F_P6, D2_F_P7, D2_F_P8, D2_F_P9, D2_F_P10};
   for (int i = 0; i < 10; ++i)
-    if (changed(fp[i])) dmx2SetParam(l, l.effect, i, vals[fp[i]]);
+    if (changedV(fp[i])) dmx2SetParam(l, l.effect, i, vals[fp[i]]);
   if (changed(D2_F_RELEASE) && (s = slot(D2_F_RELEASE, 3)) >= 0) l.releaseFx[l.effect] = s;
-  if (changed(D2_F_FADETIME))
+  if (changedV(D2_F_FADETIME))
     l.fadeFx[l.effect] = std::max(0.05f, vals[D2_F_FADETIME] / 255.f * 10.f);
   if (changed(D2_F_SPEED) && (s = slot(D2_F_SPEED, kNumSpeedMults)) >= 0) l.speedMult = s;
   if (changed(D2_F_MIRROR) && (s = slot(D2_F_MIRROR, MIRROR_COUNT)) >= 0) l.mirror = s;
@@ -214,7 +217,7 @@ void applyV2(App& a, float dt) {
   if (changed(D2_F_CMODE) && (s = slot(D2_F_CMODE, COLOR_COUNT)) >= 0) l.colorMode = s;
 
   // ---- back layer (its own copy of the effect settings) ----
-  if (changed(D2_B_LEVEL)) {
+  if (present[D2_B_LEVEL] && (d.lock ? changed(D2_B_LEVEL) : (a.dmxPrimed && vals[D2_B_LEVEL] != a.dmxLast2[D2_B_LEVEL]))) {
     int v = vals[D2_B_LEVEL];
     bg.on = v > 0;
     if (v > 0) bg.level = v / 255.f;
@@ -232,12 +235,12 @@ void applyV2(App& a, float dt) {
         dmx2SetChoice(t, t.effect, w, slot(bch[w], dmx2ChoiceCount(t.effect, w)));
     const DmxFn2 bp[10] = {D2_B_P1, D2_B_P2, D2_B_P3, D2_B_P4, D2_B_P5, D2_B_P6, D2_B_P7, D2_B_P8, D2_B_P9, D2_B_P10};
     for (int i = 0; i < 10; ++i)
-      if (changed(bp[i])) dmx2SetParam(t, t.effect, i, vals[bp[i]]);
+      if (changedV(bp[i])) dmx2SetParam(t, t.effect, i, vals[bp[i]]);
     lookToParams(t, bg.fx);
     bg.effect = t.effect;
   }
   if (changed(D2_B_BLEND) && (s = slot(D2_B_BLEND, BLEND_COUNT)) >= 0) bg.blend = s;
-  if (changed(D2_B_MOTION)) bg.motion = vals[D2_B_MOTION] / 255.f;
+  if (changedV(D2_B_MOTION)) bg.motion = vals[D2_B_MOTION] / 255.f;
   if (changed(D2_B_FOLLOW) && (s = slot(D2_B_FOLLOW, BGSRC_COUNT)) >= 0) {
     bg.source = s;
     bg.followTouch = s != BGSRC_AUTO;

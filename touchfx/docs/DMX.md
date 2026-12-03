@@ -174,14 +174,14 @@ Sub-fixtures: **Main** (master), **Front** (the effect you play), **Back** (back
 
 ### Effects: Mode, Option 1, Option 2 and Params (both layers)
 
-Choices use 0-9 keep, then equal slots from 10 to 249 in the order listed. Params are 0-100 % unless a range is given.
+Choices use 0-9 keep, then equal slots from 10 to 249 in the order listed. Params are 0-100 % unless a range is given. **0 = TouchFX's own value** on Params, Fade time, Glow, Glow size, Saturation, Brightness and Back motion (1 = the lowest value), so a console connecting with its channels at 0 leaves the look alone. Back level 0 turns the Back layer off only when the console moves it there.
 
 | Effect (Effect channel) | Mode | Option 1 | Option 2 | P1 | P2 | P3 | P4 | P5 | P6 | P7 | P8 | P9 | P10 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Fluid (10-24) | - | - | - | Size | Force | Swirl | Trail | Intensity | - | - | - | - | - |
-| Particles (25-39) | Strobe: Strobe off, Strobe sync, Strobe sparkle | Strobe rate: 1/4 per beat, 1/2 per beat, 1 per beat, 2 per beat, 4 per beat, 8 per beat | - | Amount | Size | Life | Speed | Spread | Gravity, 50% = none | Trail | - | - | - |
+| Fluid (10-24) | Look: Classic, Ink, Smoke, Flame, Nebula, Galaxy, Aurora, Lava, Marble, Vortex, Jet, Pulse | - | - | Size | Force | Swirl | Trail | Intensity | - | - | - | - | - |
+| Particles (25-39) | Strobe: Strobe off, Strobe sync, Strobe sparkle | Strobe rate: 1/4 per beat, 1/2 per beat, 1 per beat, 2 per beat, 4 per beat, 8 per beat | Look: Classic, Sparkle, Stardust, Burst, Sparkler, Fountain, Rain, Snow, Embers, Fireflies, Magnet, Warp, Swarm, Comet | Amount | Size | Life | Speed | Spread | Gravity, 50% = none | Trail | - | - | - |
 | Sparkles (40-54) | - | - | - | Amount | Size | Spread | Twinkle | Life | Drift | Rays | Trail | - | - |
-| Ribbons (55-69) | Ribbon motion: Stay, Float | - | - | Bands (2-6) | Length | Width | Wave | Flow | Glow | Smoothing | Brush | Taper | Paint |
+| Ribbons (55-69) | Fabric: Flag, Silk | - | - | Stripes (1-6) | Length | Width | Wind | Gravity | Glow | Smoothing | Stiffness | Twist | Shine |
 | Fireworks (70-84) | - | Launch rate: 1/4 per beat, 1/2 per beat, 1 per beat, 2 per beat, 4 per beat, 8 per beat | Rockets: Off, On | Size | Amount | Gravity | Trail | Sparkle | - | - | - | - | - |
 | Starfield (85-99) | - | - | - | Amount | Speed | Streak | Size | Twinkle | Brightness | - | - | - | - |
 | Plexus (100-114) | - | - | - | Points | Link distance | Dot size | Drift | Spread | Trail | - | - | - | - |

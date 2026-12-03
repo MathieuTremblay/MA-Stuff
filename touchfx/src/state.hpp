@@ -28,7 +28,7 @@ enum StrobeShape {
   STROBE_SHOCKWAVE, STROBE_WIPE, STROBE_BLINDER, STROBE_BLOCKS, STROBE_COUNT
 };
 enum ShapeType { SHAPE_TRI, SHAPE_SQUARE, SHAPE_PENT, SHAPE_HEX, SHAPE_CIRCLE, SHAPE_STAR, SHAPE_MIX, SHAPE_COUNT };
-enum RibbonMotion { RIBBON_STAY, RIBBON_FLOAT, RIBBON_MOTION_COUNT };
+enum RibbonMotion { RIBBON_FLAG, RIBBON_SILK, RIBBON_MOTION_COUNT };  // the kind of fabric
 enum SpectrumMode { SPEC_CIRCLE, SPEC_BARS, SPEC_WAVE, SPEC_WATERFALL, SPEC_SCOPE, SPEC_RINGS, SPEC_BURST, SPEC_COUNT };
 enum GridMode { GRID_TRAIL, GRID_RINGS, GRID_SPARKLE, GRID_SCROLL, GRID_EQ, GRID_PLASMA, GRID_RAIN, GRID_CHECKER,
                 GRID_RADAR, GRID_VIDEO, GRID_VU, GRID_SPECTRO, GRID_COUNT };
@@ -53,10 +53,18 @@ struct Palette {
 };
 
 // All sliders are 0..1 unless noted. "Centered" sliders use 0.5 as zero.
+// FLUID looks: CLASSIC (coloured dye) and heat looks, coloured by the palette (low, mid, high) by how dense
+enum FluidLook { FLOOK_CLASSIC, FLOOK_INK, FLOOK_SMOKE, FLOOK_FLAME, FLOOK_NEBULA, FLOOK_GALAXY, FLOOK_AURORA,
+                 FLOOK_LAVA, FLOOK_MARBLE, FLOOK_VORTEX, FLOOK_JET, FLOOK_PULSE, FLOOK_COUNT };
 struct FluidSettings {
   float size = 0.4f, force = 0.5f, swirl = 0.4f, trail = 0.6f, intensity = 0.5f;
+  int look = FLOOK_CLASSIC;
 };
+enum ParticleLook { PLOOK_CLASSIC, PLOOK_SPARKLE, PLOOK_STARDUST, PLOOK_BURST, PLOOK_SPARKLER, PLOOK_FOUNTAIN,
+                    PLOOK_RAIN, PLOOK_SNOW, PLOOK_EMBERS, PLOOK_FIREFLIES, PLOOK_MAGNET, PLOOK_WARP, PLOOK_SWARM,
+                    PLOOK_COMET, PLOOK_COUNT };
 struct ParticleSettings {
+  int look = PLOOK_CLASSIC;
   float amount = 0.6f, size = 0.5f, life = 0.5f, speed = 0.4f, spread = 0.6f;
   float gravity = 0.5f;  // centered
   float trail = 0.3f;
@@ -86,13 +94,17 @@ struct RippleSettings {
   bool beatDrops = true;
 };
 struct RibbonSettings {
-  int bands = 4;  // parallel colour bands in each stroke, 2..6
-  int motion = 0;  // RibbonMotion: STAY (paint stays where drawn, ripples) or FLOAT (drifts away as it fades)
-  float length = 0.5f, width = 0.5f, wave = 0.4f, flow = 0.4f, glow = 0.f;
-  float smooth = 0.45f;  // lazy brush: the stroke trails the finger and smooths its jitter
-  float brush = 0.5f;    // faster strokes get thinner
-  float taper = 0.5f;    // the tail narrows to a point
-  float paint = 0.7f;    // 0 = clean flat graphic .. painted (soft ragged edges, bristles, dry-brush fade)
+  // (0.9.7: fabric. The names are kept from the painted ribbons so shows still load.)
+  int bands = 3;   // colour stripes across the fabric, 1..6
+  int motion = 0;  // RibbonMotion: FLAG (wide, from a pole) or SILK (a long strand)
+  float length = 0.5f, width = 0.5f;
+  float wave = 0.45f;   // wind
+  float flow = 0.45f;   // gravity
+  float glow = 0.f;
+  float smooth = 0.3f;  // the hand trails the finger a little
+  float brush = 0.4f;   // stiffness: silk .. heavy cloth
+  float taper = 0.4f;   // twist (SILK: how it spirals)
+  float paint = 0.6f;   // shine: matte .. satin
 };
 struct GeometrySettings {
   int shape = SHAPE_MIX, rate = 3;
@@ -198,6 +210,22 @@ struct BgLayer {
 };
 
 // Everything a scene stores.
+// Output effects: a chain of slots applied to the final picture (every output and the preview).
+enum OutFxType { OFX_PIXELATE, OFX_RGBSPLIT, OFX_MIRROR, OFX_BLUR, OFX_COLOR, OFX_TRAILS, OFX_WAVE, OFX_SCANLINES,
+                 OFX_POSTERIZE, OFX_EDGE, OFX_COUNT };
+struct OutFxSlot {
+  bool on = false;
+  int type = OFX_PIXELATE;
+  int mode = 0;        // the effect's own choice (pixel shape, mirror kind, colour mode, wave kind)
+  float amount = 0.5f;
+  float a = 0.5f, b = 0.5f;  // the effect's two settings
+  bool beat = false;   // the amount pulses on the beat
+};
+constexpr int kOutFxSlots = 4;
+struct OutputFxSettings {
+  std::vector<OutFxSlot> slots = std::vector<OutFxSlot>(kOutFxSlots);
+};
+
 struct Look {
   int effect = FX_FLUID;
   FluidSettings fluid;
@@ -231,6 +259,7 @@ struct Look {
   int speedMult = 2;
   BgLayer bg;
   std::string mediaClip;  // the clip the media player plays ("" = none, "@live" = the video input)
+  OutputFxSettings outFx;
 };
 
 // Copies the effect settings between a look and a background layer.
