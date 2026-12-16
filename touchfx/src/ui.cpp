@@ -660,6 +660,19 @@ void ColorModeChoice(App& a) {
       "it). Palette colours while there is no video.",
       "Every pixel takes the colour of the video under it, like a mask (palette colours while there is no video)."};
   Hint(help[std::clamp(l.colorMode, 0, COLOR_COUNT - 1)]);
+  if (l.colorMode == COLOR_VIDEO || l.colorMode == COLOR_VIDEO_MASK) {
+    // one setting for both layers (lives on the look itself, not on the BACK edit copy)
+    int& src = a.st.look.colorSource;
+    SectionLabel("COLOURS FROM");
+    static const char* srcs[] = {"AUTO", "VIDEO INPUT", "MEDIA"};
+    Choice("csrc", srcs, CSRC_COUNT, &src, 0, 42 * S());
+    bool media = colorsFromMedia(a);
+    Hint(src == CSRC_AUTO ? (media ? "AUTO: now from the media server (a clip is playing; it does not need to be on the "
+                                     "output)."
+                                   : "AUTO: now from the video input (no clip playing in the media server).")
+         : src == CSRC_MEDIA ? "From the media server: all its layers mixed, even if no layer shows the media."
+                             : "From the video input (SETTINGS > VIDEO IN).");
+  }
 }
 
 void ColorEdit(const char* label, Color3& c, float w) {

@@ -413,6 +413,8 @@ void action(App& a) {
     l.ribbons.motion = irnd(0, RIBBON_MOTION_COUNT - 1);
     l.fluid.look = irnd(0, FLOOK_COUNT - 1);
     l.particles.look = irnd(0, PLOOK_COUNT - 1);
+    l.colorSource = irnd(0, CSRC_COUNT - 1);
+    if (chance(0.25f)) l.colorMode = chance(0.5f) ? COLOR_VIDEO : COLOR_VIDEO_MASK;
     for (OutFxSlot& f : l.outFx.slots) {  // output effects: some on, any kind
       f.on = chance(0.3f);
       f.type = irnd(0, OFX_COUNT - 1);

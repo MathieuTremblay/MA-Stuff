@@ -821,6 +821,40 @@ bool renderBackground(App& a, const FxCtx& front, float dt) {
 }
 
 // Scale from output UV to video UV so the video fills the output (crop), for the video colours.
+// The VIDEO / VIDEO MASK colour modes take the media player's picture (rather than the video input)?
+bool mediaColorsOn(const App& a) {
+  const Look& l = a.st.look;
+  if (l.colorSource == CSRC_INPUT) return false;
+  if (l.colorSource == CSRC_MEDIA) return true;
+  for (const MediaLayerState& m : l.mediaLayers)  // AUTO: a clip is playing on a layer (shown on the output or not)
+    if (!m.clip.empty() && !m.bypass) return true;
+  return false;
+}
+// Does an effect (front, or back with its own colours) use the video colour modes?
+bool usesVideoColors(const App& a, int mode) {
+  const Look& l = a.st.look;
+  int back = l.bg.ownColors ? l.bg.colorMode : l.colorMode;
+  return l.colorMode == mode || (l.bg.on && back == mode);
+}
+// 64 x 36 RGB copy of the media picture (two linear steps down, then read back: small, cheap)
+void makeMediaThumb(App& a) {
+  if (!a.media.output()) return;
+  if (!a.mediaThumbA.tex) {
+    a.mediaThumbA.create(256, 144, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
+    a.mediaThumbB.create(64, 36, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
+  }
+  fxCopy(a.mediaThumbA, a.media.output(), 1.f);
+  fxCopy(a.mediaThumbB, a.mediaThumbA.tex, 1.f);
+  std::vector<uint8_t> px(64 * 36 * 4);
+  glBindFramebuffer(GL_FRAMEBUFFER, a.mediaThumbB.fbo);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glReadPixels(0, 0, 64, 36, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  a.mediaThumb.resize(64 * 36 * 3);
+  for (int i = 0; i < 64 * 36; ++i)
+    for (int k = 0; k < 3; ++k) a.mediaThumb[size_t(i) * 3 + k] = px[size_t(i) * 4 + k] / 255.f;
+}
+
 void videoFillFit(App& a, float& fx, float& fy) {
   float out = float(a.out.w) / std::max(1, a.out.h);
   float va = a.video.height() > 0 ? float(a.video.width()) / a.video.height() : out;
@@ -1536,6 +1570,12 @@ int main(int argc, char** argv) {
           int n = 0;
           if (std::sscanf(lk, "fluid:%d", &n) == 1) a.st.look.fluid.look = n;
           if (std::sscanf(lk, "particles:%d", &n) == 1) a.st.look.particles.look = n;
+          if (std::sscanf(lk, "mcol:%d", &n) == 1) {  // video colours from a clip that is NOT on the output
+            a.st.look.colorMode = n;
+            a.st.look.colorSource = CSRC_AUTO;
+            a.st.look.bg.on = false;
+            a.st.look.effect = FX_FLUID;
+          }
         }
         if (const char* ox = std::getenv("TOUCHFX_TEST_OUTFX")) {  // "type,mode,amount,a,b" : output FX slot 1
           OutFxSlot& f = a.st.look.outFx.slots[0];
@@ -1737,7 +1777,9 @@ int main(int argc, char** argv) {
     {
       bool front = look.effect == FX_VIDEO && look.video.source == VIDSRC_MEDIA;
       bool back = (look.bg.on || a.bgShown > 0.001f) && look.bg.effect == FX_VIDEO && look.bg.fx.video.source == VIDSRC_MEDIA;
-      a.mediaWanted = front || back || a.mediaWinOpen;
+      // the video colour modes reading the media: it plays even when nothing shows it
+      bool colors = mediaColorsOn(a) && (usesVideoColors(a, COLOR_VIDEO) || usesVideoColors(a, COLOR_VIDEO_MASK));
+      a.mediaWanted = front || back || a.mediaWinOpen || colors;
       MediaEnv env = mediaEnv(a);
       a.media.update(env, look.mediaLayers, dt, a.mediaWanted);
     }
@@ -1795,8 +1837,17 @@ int main(int argc, char** argv) {
     }
 
     applyVideoSource(a, c, look.video);
-    a.video.setWantThumb(look.colorMode == COLOR_VIDEO || (look.bg.on && look.bg.ownColors && look.bg.colorMode == COLOR_VIDEO));
-    if (a.video.thumb() && a.video.state() != VS_OFF) {
+    const bool mediaColors = mediaColorsOn(a);
+    a.video.setWantThumb(!mediaColors && usesVideoColors(a, COLOR_VIDEO));
+    if (mediaColors && usesVideoColors(a, COLOR_VIDEO) && a.mediaWanted) {
+      makeMediaThumb(a);
+      if (!a.mediaThumb.empty()) {
+        c.vidThumb = a.mediaThumb.data();
+        c.vidThumbW = 64;
+        c.vidThumbH = 36;
+        c.vidFitX = c.vidFitY = 1.f;  // the media picture is already the output's shape
+      }
+    } else if (!mediaColors && a.video.thumb() && a.video.state() != VS_OFF) {
       c.vidThumb = a.video.thumb();
       c.vidThumbW = a.video.thumbW();
       c.vidThumbH = a.video.thumbH();
@@ -1830,7 +1881,11 @@ int main(int argc, char** argv) {
     }
     // video colours (front layer)
     VideoTint frontTint;
-    if (look.colorMode == COLOR_VIDEO_MASK && a.video.texture() && a.video.state() != VS_OFF) {
+    if (look.colorMode == COLOR_VIDEO_MASK && mediaColors && a.media.output()) {
+      frontTint.tex = a.media.output();
+      frontTint.amount = 1.f;
+      frontTint.fitX = frontTint.fitY = 1.f;
+    } else if (look.colorMode == COLOR_VIDEO_MASK && !mediaColors && a.video.texture() && a.video.state() != VS_OFF) {
       frontTint.tex = a.video.texture();
       frontTint.amount = a.video.level();
       videoFillFit(a, frontTint.fitX, frontTint.fitY);
@@ -1852,7 +1907,11 @@ int main(int argc, char** argv) {
       a.post.run(a.scene, a.layerFront, post, true, true, a.releaseLevel, &frontTint, frontOriginal);
       VideoTint backTint;
       int bgColorMode = bg.ownColors ? bg.colorMode : look.colorMode;
-      if (bgColorMode == COLOR_VIDEO_MASK && a.video.texture() && a.video.state() != VS_OFF) {
+      if (bgColorMode == COLOR_VIDEO_MASK && mediaColors && a.media.output()) {
+        backTint.tex = a.media.output();
+        backTint.amount = 1.f;
+        backTint.fitX = backTint.fitY = 1.f;
+      } else if (bgColorMode == COLOR_VIDEO_MASK && !mediaColors && a.video.texture() && a.video.state() != VS_OFF) {
         backTint.tex = a.video.texture();
         backTint.amount = a.video.level();
         videoFillFit(a, backTint.fitX, backTint.fitY);
@@ -2006,3 +2065,5 @@ void mediaWindowToScreen(App& a, int display, bool full) {
   a.wantMediaScreen = std::max(-1, display);
   a.wantMediaFull = full;
 }
+
+bool colorsFromMedia(const App& a) { return mediaColorsOn(a); }

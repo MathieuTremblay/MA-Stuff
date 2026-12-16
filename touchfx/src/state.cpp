@@ -51,7 +51,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Look, effect, fluid, particles, 
                                                 spectrum, grid, post,
                                                 mirror, releaseFx, fadeFx, useCustom, custom,
                                                 release, fadeTime, colorMode, palette, brightness, bpm, speedMult, bg,
-                                                mediaClip, mediaLayers, outFx)
+                                                mediaClip, mediaLayers, outFx, colorSource)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ClipSettings, play, in, out, speed, reverse, beatSync, beats, scale,
                                                 scaleX, scaleY, posX, posY, rotation, flipH, flipV, cropL, cropR, cropT,
                                                 cropB, gamma, hue, saturation, blur, transition, transTime)
@@ -128,6 +128,7 @@ static void sanitizeLook(Look& l) {
     clampRef(m.blend, 0, MBLEND_COUNT - 1);
   }
   l.outFx.slots.resize(kOutFxSlots);
+  clampRef(l.colorSource, 0, CSRC_COUNT - 1);
   for (OutFxSlot& f : l.outFx.slots) {
     clampRef(f.type, 0, OFX_COUNT - 1);
     clampRef(f.mode, 0, 3);

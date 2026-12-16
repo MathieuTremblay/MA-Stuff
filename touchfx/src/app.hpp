@@ -165,7 +165,9 @@ struct App {
   MediaImporter importer;
   MediaPlayer media;
   FileThumbs fileThumbs;  // the MEDIA window's file browser pictures
-  bool mediaWanted = false;  // something shows the media picture this frame
+  bool mediaWanted = false;
+  std::vector<float> mediaThumb;  // small copy of the media picture (RGB), for the VIDEO colour mode
+  Target mediaThumbA, mediaThumbB;  // something shows the media picture this frame
   bool mediaWinOpen = false;
   // test pattern (MEDIA window, OUTPUT page): replaces the picture on the chosen outputs while on (never saved on)
   TestPattern pattern;
@@ -256,7 +258,8 @@ void requestClear(App& a);  // CLEAR button / key
 // Plays a clip on the media layer (puts the media on the BACK layer if nothing shows it yet); the playing clip
 // again = restart.
 void playMediaClip(App& a, const std::string& id, int layer = -1);
-void mediaWindowToScreen(App& a, int display, bool full);  // display -1 = the screen it is on  // -1 = the MEDIA window's target layer
+void mediaWindowToScreen(App& a, int display, bool full);
+bool colorsFromMedia(const App& a);  // VIDEO colour modes read the media player  // display -1 = the screen it is on  // -1 = the MEDIA window's target layer
 int dmxFootprint(int mode);
 constexpr int kDmxMediaChannels = 153;  // TouchFX Media fixture (tools/dmx_media_profile.py)
 void rebuildFonts(App& a, float scale);

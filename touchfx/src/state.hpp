@@ -239,6 +239,9 @@ struct MediaLayerState {
   bool bypass = false;  // hidden (keeps playing)
 };
 
+// VIDEO / VIDEO MASK colour modes: where the colours come from (0.9.8.2)
+enum ColorSource { CSRC_AUTO, CSRC_INPUT, CSRC_MEDIA, CSRC_COUNT };
+
 struct Look {
   int effect = FX_FLUID;
   FluidSettings fluid;
@@ -274,6 +277,7 @@ struct Look {
   std::string mediaClip;  // before 0.9.8 (one layer): moved into mediaLayers[0] when loaded
   std::vector<MediaLayerState> mediaLayers = std::vector<MediaLayerState>(kMediaLayers);
   OutputFxSettings outFx;
+  int colorSource = CSRC_AUTO;  // AUTO = the media while a clip plays (shown or not), else the video input
   bool playsClip(const std::string& id) const {
     for (const MediaLayerState& m : mediaLayers)
       if (!id.empty() && m.clip == id) return true;
