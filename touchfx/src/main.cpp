@@ -381,6 +381,17 @@ void mediaToScreen(App& a, int display, bool full) {
   L.mediaFull = full;
   if (display >= 0) L.mediaDisplay = display;
   SDL_RaiseWindow(a.mediaWin);
+  // whatever the window's UI thought the mouse / fingers were doing belongs to the old place: start clean
+  if (a.mediaCtx) {
+    ImGuiContext* prev = ImGui::GetCurrentContext();
+    ImGui::SetCurrentContext(a.mediaCtx);
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMouseButtonEvent(0, false);
+    io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    io.ClearInputKeys();
+    ImGui::SetCurrentContext(prev);
+  }
+  SDL_CaptureMouse(SDL_FALSE);
   logLine("MEDIA window: %s on screen %d", full ? "fullscreen" : "window", display >= 0 ? display + 1 : SDL_GetWindowDisplayIndex(a.mediaWin) + 1);
 }
 
@@ -1420,6 +1431,10 @@ int main(int argc, char** argv) {
       openMediaWindow(a);
       a.wantMediaWin = false;
     }
+    if (a.wantMediaScreen > -2) {  // SCREEN / FULLSCREEN from the MEDIA window: done here, between frames
+      mediaToScreen(a, a.wantMediaScreen, a.wantMediaFull);
+      a.wantMediaScreen = -2;
+    }
     if (a.wantCloseMediaWin) {
       closeMediaWindow(a);
       a.wantCloseMediaWin = false;
@@ -1894,9 +1909,26 @@ int main(int argc, char** argv) {
     if (a.selftest && frame == kStepFrames * 5 - 1) g_captureExternal = selftestDir + "/external.ppm";
     renderExternal(a);
     renderMediaWindow(a, dt);
+    // Frame cap: if no vsync paces the loop (a window covered, a driver in another present mode), never run faster
+    // than the output rate, instead of spinning the GPU flat out.
+    if (!a.selftest && !a.stress) {
+      static Uint64 lastFrame = SDL_GetPerformanceCounter();
+      double minDt = 1.0 / std::max(60, a.st.output.fps + 2);
+      double freq = double(SDL_GetPerformanceFrequency());
+      double el = double(SDL_GetPerformanceCounter() - lastFrame) / freq;
+      if (el < minDt) {
+        int ms = int((minDt - el) * 1000.0);
+        if (ms > 0) SDL_Delay(Uint32(ms));
+        while (double(SDL_GetPerformanceCounter() - lastFrame) / freq < minDt) {
+        }
+      }
+      lastFrame = SDL_GetPerformanceCounter();
+    }
     if (a.selftest && a.mediaWin) {  // the MEDIA window, then its import window
       int f0 = fxFrames + (kUiShots - 2) * 20;
       if (frame == f0 + 8) g_captureMedia = selftestDir + "/media_main.ppm";
+      if (frame == f0 + 11) mediaWindowToScreen(a, 0, true);    // SCREEN 1, fullscreen
+      if (frame == f0 + 13) mediaWindowToScreen(a, -1, false);  // back to a window
       if (frame == f0 + 10)
         if (const char* mv = std::getenv("TOUCHFX_TEST_MEDIA")) {
           std::string f = mv;
@@ -1969,4 +2001,8 @@ int main(int argc, char** argv) {
   return 0;
 }
 
-void mediaWindowToScreen(App& a, int display, bool full) { mediaToScreen(a, display, full); }
+// asked from the MEDIA window's UI (or the stress test): done at the start of the next frame
+void mediaWindowToScreen(App& a, int display, bool full) {
+  a.wantMediaScreen = std::max(-1, display);
+  a.wantMediaFull = full;
+}

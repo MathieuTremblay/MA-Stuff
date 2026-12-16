@@ -187,8 +187,11 @@ bool platformSetFullscreen(SDL_Window* window, bool on) {
     MONITORINFO mi = {sizeof(mi)};
     GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi);
     SetWindowLongW(hwnd, GWL_STYLE, (sv.style & ~WS_OVERLAPPEDWINDOW) | WS_POPUP | WS_VISIBLE);
+    // One pixel taller than the screen: a borderless window that covers a screen exactly is switched by the
+    // graphics driver to exclusive fullscreen, and with two OpenGL windows sharing one context (TouchFX and the
+    // MEDIA window) that makes the window flicker black, eat the GPU and miss touches.
     SetWindowPos(hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
-                 mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+                 mi.rcMonitor.bottom - mi.rcMonitor.top + 1, SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
   } else {
     SetWindowLongW(hwnd, GWL_STYLE, sv.style ? sv.style : (WS_OVERLAPPEDWINDOW | WS_VISIBLE));
     if (sv.style) SetWindowPlacement(hwnd, &sv.placement);

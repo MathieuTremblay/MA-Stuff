@@ -135,7 +135,9 @@ struct App {
   ClipOverride mediaOv[kMediaLayers];  // DMX: live overrides of each layer's clip settings
   float mediaDim[kMediaLayers] = {1, 1, 1, 1};  // DMX: each layer's dimmer
   float mediaMaster = 1;                // DMX: the media master dimmer
-  int mediaTarget = 0;                  // MEDIA window: the layer a tapped clip goes to
+  int mediaTarget = 0;
+  int wantMediaScreen = -2;  // MEDIA window to a screen at the next frame (-2 = no, -1 = the one it is on)
+  bool wantMediaFull = false;                  // MEDIA window: the layer a tapped clip goes to
   int dmxMediaLast[kMediaLayers][40] = {};
   int dmxMediaMasterLast[32] = {};
   int dmxMediaTrig[kMediaLayers] = {-1, -1, -1, -1};
