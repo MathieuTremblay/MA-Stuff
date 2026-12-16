@@ -282,9 +282,9 @@ inline int dmx2Slot(int v, int n) {
 // number of named choices of Mode (0), Option 1 (1), Option 2 (2) for an effect
 inline int dmx2ChoiceCount(int fx, int which) {
   static const int n[3][kDmx2FxCount] = {
-      {12, 3, 0, 2, 0, 0, 0, 0, 6, 7, 7, 7, 0, 7, 12, 9},
+      {21, 3, 0, 2, 0, 0, 0, 0, 6, 7, 7, 7, 0, 7, 12, 9},
       {0, 6, 0, 0, 6, 0, 0, 0, 4, 3, 2, 6, 2, 2, 2, 8},
-      {0, 14, 0, 0, 2, 0, 0, 0, 4, 2, 0, 0, 0, 0, 0, 2}};
+      {0, 24, 0, 0, 2, 0, 0, 0, 4, 2, 0, 0, 0, 0, 0, 2}};
   for (int i = 0; i < kDmx2FxCount; ++i)
     if (kDmx2Effects[i] == fx) return n[which][i];
   return 0;
@@ -295,8 +295,8 @@ inline void dmx2SetChoice(Look& l, int fx, int which, int slot) {
   if (slot < 0) return;
   if (which == 0) switch (fx) {
     case FX_FLUID: {
-      static const int v[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
-      if (slot < 12) l.fluid.look = decltype(l.fluid.look)(v[slot]);
+      static const int v[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20};
+      if (slot < 21) l.fluid.look = decltype(l.fluid.look)(v[slot]);
       break;
     }
     case FX_PARTICLES: {
@@ -402,8 +402,8 @@ inline void dmx2SetChoice(Look& l, int fx, int which, int slot) {
   }
   if (which == 2) switch (fx) {
     case FX_PARTICLES: {
-      static const int v[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
-      if (slot < 14) l.particles.look = decltype(l.particles.look)(v[slot]);
+      static const int v[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23};
+      if (slot < 24) l.particles.look = decltype(l.particles.look)(v[slot]);
       break;
     }
     case FX_FIREWORKS: {

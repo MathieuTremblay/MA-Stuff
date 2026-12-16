@@ -43,6 +43,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FxParams, fluid, particles, kale
                                                 spectrum, grid)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BgLayer, on, effect, level, followTouch, source, blend, mirror, ownColors,
                                                 palette, colorMode, speedMult, motion, fx)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(MediaLayerState, clip, opacity, blend, bypass)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(OutFxSlot, on, type, mode, amount, a, b, beat)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(OutputFxSettings, slots)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Look, effect, fluid, particles, kaleido, lasers, strobe, sparkles, ripples,
@@ -50,7 +51,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Look, effect, fluid, particles, 
                                                 spectrum, grid, post,
                                                 mirror, releaseFx, fadeFx, useCustom, custom,
                                                 release, fadeTime, colorMode, palette, brightness, bpm, speedMult, bg,
-                                                mediaClip, outFx)
+                                                mediaClip, mediaLayers, outFx)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ClipSettings, play, in, out, speed, reverse, beatSync, beats, scale,
                                                 scaleX, scaleY, posX, posY, rotation, flipH, flipV, cropL, cropR, cropT,
                                                 cropB, gamma, hue, saturation, blur, transition, transTime)
@@ -71,7 +72,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ExternalSettings, enabled, displ
                                                 posX, posY, corners, maskL, maskR, maskT, maskB, maskSoft)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(TestPatternSettings, external, ndi, spout)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LayoutSettings, panelLeft, panelWidth, sceneStrip, effectStrip, mediaX, mediaY,
-                                                mediaW, mediaH, mediaFull, mFilesW, mSetW, mMonH, mNavW, mTreeW,
+                                                mediaW, mediaH, mediaFull, mediaDisplay, mFilesW, mSetW, mMonH, mNavW, mTreeW,
                                                 mFilesView, mClipsView)
 
 static Color3 hex(unsigned v) {
@@ -117,6 +118,15 @@ static void sanitizeParams(Look& l);
 
 static void sanitizeLook(Look& l) {
   sanitizeParams(l);
+  l.mediaLayers.resize(kMediaLayers);
+  if (!l.mediaClip.empty()) {  // 0.9.7 and before: the one clip goes on layer 1
+    if (l.mediaLayers[0].clip.empty()) l.mediaLayers[0].clip = l.mediaClip;
+    l.mediaClip.clear();
+  }
+  for (MediaLayerState& m : l.mediaLayers) {
+    clampRef(m.opacity, 0.f, 1.f);
+    clampRef(m.blend, 0, MBLEND_COUNT - 1);
+  }
   l.outFx.slots.resize(kOutFxSlots);
   for (OutFxSlot& f : l.outFx.slots) {
     clampRef(f.type, 0, OFX_COUNT - 1);

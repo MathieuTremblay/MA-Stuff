@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""TouchFX Media: the media server's own DMX fixture (one layer, like a media-server layer fixture).
+"""TouchFX Media: the media server's own DMX fixture (0.9.8): a Master (media master dimmer + the 4 OUTPUT FX
+slots) and 4 Layers (layer 1 on top), like a media server's layer fixtures, in one GDTF.
 
 Writes:
   gdtf/TouchFX@TouchFX_Media.gdtf  GDTF fixture file (import into grandMA3, patch it next to TouchFX)
@@ -17,7 +18,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = "0.9.6"
+VERSION = "0.9.8"
 FIXTURE_ID = "7C1E5A60-2B4F-4E1D-9B3A-6D2F0C9E4B17"
 
 SLOT_START, SLOT_END = 10, 249
@@ -31,8 +32,25 @@ def slot_ranges(n):
 # id, attribute, bytes, name, kind, extra
 #   kinds: dimmer, index (0 keep, 1..255 = number), trig (ranges of 40 from 10), choice (0-9 own, slots, 250+ own),
 #          value (0 = clip's own, 1..max = lo..hi), centred (0 = own, 1..max = lo..hi with the middle = mid)
+OUTFX = ["Pixelate", "RGB split", "Mirror", "Blur / glow", "Colour", "Trails", "Wave", "Scanlines", "Posterize", "Edges"]
+
+# the Master: media master dimmer, then per OUTPUT FX slot: effect (or off), its mode, amount, setting A, B, beat
+MASTER = [("MDIMMER", "Dimmer", 1, "Media master", "dimmer", {})]
+for k in range(1, 5):
+    MASTER += [
+        (f"FX{k}_EFFECT", f"Effects{k + 5}", 1, f"FX {k} effect", "choice", {"items": ["Off"] + OUTFX, "own": "keep"}),
+        (f"FX{k}_MODE", f"Effects{k + 5}Adjust1", 1, f"FX {k} mode", "choice",
+         {"items": ["Mode 1", "Mode 2", "Mode 3", "Mode 4"], "own": "keep"}),
+        (f"FX{k}_AMOUNT", f"Effects{k + 5}Adjust2", 1, f"FX {k} amount", "value", {"lo": 0, "hi": 100, "unit": "%", "own": "keep"}),
+        (f"FX{k}_A", f"Effects{k + 5}Adjust3", 1, f"FX {k} setting A", "value", {"lo": 0, "hi": 100, "unit": "%", "own": "keep"}),
+        (f"FX{k}_B", f"Effects{k + 5}Adjust4", 1, f"FX {k} setting B", "value", {"lo": 0, "hi": 100, "unit": "%", "own": "keep"}),
+        (f"FX{k}_BEAT", f"Effects{k + 5}Adjust5", 1, f"FX {k} pulse on beat", "choice", {"items": ["Off", "On"], "own": "keep"}),
+    ]
+
+# each Layer
 CH = [
     ("DIMMER", "Dimmer", 1, "Dimmer", "dimmer", {}),
+    ("BLEND", "Effects5", 1, "Blend", "choice", {"items": ["Normal", "Add", "Screen", "Multiply"]}),
     ("FOLDER", "MediaFolder1", 1, "Folder", "index", {"what": "folder"}),
     ("CLIP", "MediaContent1", 1, "Clip", "index", {"what": "clip (in the folder)"}),
     ("CONTROL", "Control1", 1, "Control", "trig", {"items": ["Restart", "Stop (black)", "Live input"]}),
@@ -59,6 +77,7 @@ CH = [
 
 ATTRS = {  # attribute: (feature group, feature, pretty, physical unit)
     "Dimmer": ("Dimmer", "Dimmer", "Dim", "None"),
+    "Effects5": ("Beam", "Beam", "Blend", "None"),
     "MediaFolder1": ("Gobo", "Media", "Folder", "None"),
     "MediaContent1": ("Gobo", "Media", "Clip", "None"),
     "Control1": ("Control", "Control", "Control", "None"),
@@ -83,11 +102,26 @@ ATTRS = {  # attribute: (feature group, feature, pretty, physical unit)
 }
 
 
+for _k in range(1, 5):  # the Master's OUTPUT FX slots use their own attribute families (Effects6..9)
+    ATTRS[f"Effects{_k + 5}"] = ("Beam", "Beam", f"FX {_k}", "None")
+    for _j, _n in enumerate(["mode", "amount", "A", "B", "beat"], 1):
+        ATTRS[f"Effects{_k + 5}Adjust{_j}"] = ("Beam", "Beam", f"FX {_k} {_n}", "None")
+
+NLAYERS = 4
+MASTER_SIZE = sum(c[2] for c in MASTER)
+LAYER_SIZE = sum(c[2] for c in CH)
+
+
 def layout():
+    """[(channel, geometry, offset)], footprint: the Master, then Layer 1..4."""
     out, off = [], 0
-    for c in CH:
-        out.append((c, off))
+    for c in MASTER:
+        out.append((c, "Master", off))
         off += c[2]
+    for n in range(1, NLAYERS + 1):
+        for c in CH:
+            out.append((c, f"Layer {n}", off))
+            off += c[2]
     return out, off
 
 
@@ -119,15 +153,17 @@ def functions(lc, c):
         sub(cf, "ChannelSet", Name="Nothing 2", DMXFrom=dmx(10 + len(x["items"]) * 40, nb))
     elif kind == "choice":
         cf = sub(lc, "ChannelFunction", Name=name, Attribute=attr, DMXFrom=dmx(0, nb), Default=dmx(0, nb))
-        sub(cf, "ChannelSet", Name="Clip's own", DMXFrom=dmx(0, nb))
+        own = "Keep" if x.get("own") == "keep" else "Clip's own"
+        sub(cf, "ChannelSet", Name=own, DMXFrom=dmx(0, nb))
         for it, (a, b) in zip(x["items"], slot_ranges(len(x["items"]))):
             sub(cf, "ChannelSet", Name=it, DMXFrom=dmx(a, nb))
         last = slot_ranges(len(x["items"]))[-1][1] + 1
         if last < 250:
-            sub(cf, "ChannelSet", Name="Clip's own 2", DMXFrom=dmx(last, nb))
-        sub(cf, "ChannelSet", Name="Clip's own 3", DMXFrom=dmx(250, nb))
-    else:  # value / centred: 0 = the clip's own setting, 1..max = the range
-        sub(lc, "ChannelFunction", Name="Clip's own", Attribute=attr, DMXFrom=dmx(0, nb), Default=dmx(0, nb),
+            sub(cf, "ChannelSet", Name=own + " 2", DMXFrom=dmx(last, nb))
+        sub(cf, "ChannelSet", Name=own + " 3", DMXFrom=dmx(250, nb))
+    else:  # value / centred: 0 = the clip's own setting (or keep), 1..max = the range
+        own = "Keep" if x.get("own") == "keep" else "Clip's own"
+        sub(lc, "ChannelFunction", Name=own, Attribute=attr, DMXFrom=dmx(0, nb), Default=dmx(0, nb),
             PhysicalFrom=0, PhysicalTo=0)
         sub(lc, "ChannelFunction", Name=name, Attribute=attr, DMXFrom=dmx(1, nb), Default=dmx(1, nb),
             PhysicalFrom=x["lo"], PhysicalTo=x["hi"])
@@ -137,8 +173,9 @@ def functions(lc, c):
 def write_gdtf():
     root = ET.Element("GDTF", DataVersion="1.1")
     ft = sub(root, "FixtureType", Name="TouchFX Media", ShortName="TFX Media", LongName="TouchFX media server layer",
-             Manufacturer="TouchFX", Description="The TouchFX media server: one layer (folder + clip, playback, "
-             "transform, colour). Values at 0 leave the clip's own settings.", FixtureTypeID=FIXTURE_ID,
+             Manufacturer="TouchFX", Description="The TouchFX media server: a Master (media master dimmer, output "
+             "effects) and 4 layers, layer 1 on top (folder + clip, playback, transform, colour). Values at 0 leave "
+             "the clip's own settings.", FixtureTypeID=FIXTURE_ID,
              Thumbnail="thumbnail", CanHaveChildren="No")
     ad = sub(ft, "AttributeDefinitions")
     sub(ad, "ActivationGroups")
@@ -162,16 +199,19 @@ def write_gdtf():
     sub(ft, "PhysicalDescriptions")
     sub(ft, "Models")
     geos = sub(ft, "Geometries")
-    sub(geos, "Geometry", Name="Body", Position="{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}")
+    ident = "{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}"
+    body = sub(geos, "Geometry", Name="Body", Position=ident)
+    for gname in ["Master"] + [f"Layer {n}" for n in range(1, NLAYERS + 1)]:
+        sub(body, "Geometry", Name=gname, Position=ident)
     modes = sub(ft, "DMXModes")
     lay, total = layout()
-    m = sub(modes, "DMXMode", Name="Layer", Description=f"One media layer, {total} channels", Geometry="Body")
+    m = sub(modes, "DMXMode", Name="Media", Description=f"Master + 4 layers, {total} channels", Geometry="Body")
     chans = sub(m, "DMXChannels")
-    for c, off in lay:
+    for c, geo, off in lay:
         offs = ",".join(str(off + 1 + b) for b in range(c[2]))
-        ch = sub(chans, "DMXChannel", DMXBreak=1, Offset=offs, Highlight="None", Geometry="Body")
+        ch = sub(chans, "DMXChannel", DMXBreak=1, Offset=offs, Highlight="None", Geometry=geo)
         lc = sub(ch, "LogicalChannel", Attribute=c[1], Snap="Yes" if c[4] in ("index", "trig", "choice") else "No",
-                 Master="Grand" if c[0] == "DIMMER" else "None", MibFade=0, DMXChangeTimeLimit=0)
+                 Master="Grand" if c[0] in ("DIMMER", "MDIMMER") else "None", MibFade=0, DMXChangeTimeLimit=0)
         functions(lc, c)
     sub(m, "Relations")
     sub(m, "FTMacros")
@@ -191,13 +231,28 @@ def write_gdtf():
 
 
 def write_inc():
-    lay, total = layout()
     L = ["// Generated by tools/dmx_media_profile.py - do not edit.", "#pragma once", "",
-         "enum DmxMediaFn {"]
+         "enum DmxMediaMasterFn {"]
+    L += [f"  DMM_{c[0]}," for c in MASTER]
+    L += ["  DMM_COUNT", "};", "", "enum DmxMediaFn {"]
     L += [f"  DM_{c[0]}," for c in CH]
     L += ["  DM_COUNT", "};", "", "struct DmxMediaChannel {", "  int fn, offset, bytes;", "};",
-          f"constexpr int kDmxMediaFootprint = {total};", "constexpr DmxMediaChannel kDmxMedia[] = {"]
-    L += [f"    {{DM_{c[0]}, {off}, {c[2]}}}," for c, off in lay]
+          f"constexpr int kDmxMediaMasterSize = {MASTER_SIZE};",
+          f"constexpr int kDmxMediaLayerSize = {LAYER_SIZE};",
+          f"constexpr int kDmxMediaLayers = {NLAYERS};",
+          f"constexpr int kDmxMediaFootprint = {MASTER_SIZE + NLAYERS * LAYER_SIZE};",
+          "// the Master's channels (offset from the fixture's address)",
+          "constexpr DmxMediaChannel kDmxMediaMaster[] = {"]
+    off = 0
+    for c in MASTER:
+        L.append(f"    {{DMM_{c[0]}, {off}, {c[2]}}},")
+        off += c[2]
+    L += ["};", "// each layer's channels (offset from the layer's first channel: address + master + n x layer)",
+          "constexpr DmxMediaChannel kDmxMedia[] = {"]
+    off = 0
+    for c in CH:
+        L.append(f"    {{DM_{c[0]}, {off}, {c[2]}}},")
+        off += c[2]
     L += ["};", ""]
     with open(os.path.join(ROOT, "src", "dmx_media.inc"), "w") as f:
         f.write("\n".join(L))
@@ -206,8 +261,11 @@ def write_inc():
 def write_doc():
     lay, total = layout()
     L = ["# TouchFX Media - DMX chart", "",
-         f"Generated by `tools/dmx_media_profile.py`. GDTF: `gdtf/TouchFX@TouchFX_Media.gdtf`, one mode (**Layer**, "
-         f"{total} channels).", "",
+         f"Generated by `tools/dmx_media_profile.py`. GDTF: `gdtf/TouchFX@TouchFX_Media.gdtf`, one mode (**Media**, "
+         f"{total} channels): sub-fixtures **Master** ({MASTER_SIZE} ch) and **Layer 1-4** ({LAYER_SIZE} ch each). "
+         "**Layer 1 is on top**, then 2 under it, and so on.", "",
+         "**Master**: the media master dimmer and the 4 OUTPUT FX slots (the same effects as the LIVE tab's OUTPUT FX; "
+         "they apply to everything going out). FX channels at 0 (choices 0-9) **keep** what is set on the panel.", "",
          "A separate fixture for the media server. Turn it on in *SETTINGS → DMX → MEDIA FIXTURE* and patch it at "
          "its address (default **101**, the universe of TouchFX: sACN 100 / Art-Net 99, right after the TouchFX fixture).", "",
          "**Live override:** a channel at **0** leaves the clip's own setting (what was set in the MEDIA window); "
@@ -216,22 +274,27 @@ def write_doc():
          "**Folder + Clip:** both at 1 or more play that clip (folder 1 = the first folder in the MEDIA window, clip 1 = "
          "its first clip). Last change wins: the touch screen can still choose clips until the console changes "
          "Folder or Clip again. The media goes on the BACK layer if nothing shows it yet.", "",
+         "**Blend**: how the layer mixes onto the layers under it (Normal, Add, Screen, Multiply). "
+         "**Dimmer**: the layer's level.", "",
          "Choice channels: **0-9 = clip's own**, then equal slots from 10 to 249, **250-255 = clip's own**. "
          "Control: ranges of 40 from 10, fires once when entering the range.", "",
          "| Ch | Function | Attribute (grandMA3) | Values |", "|---|---|---|---|"]
-    for c, off in lay:
+    for c, geo, off in lay:
         cid, attr, nb, name, kind, x = c
         ch = f"{off + 1}" + (f"-{off + 2}" if nb == 2 else "")
+        name = f"{geo}: {name}"
         if kind == "dimmer":
-            v = "0-255 = 0-100 % (the media layer's level)"
+            v = "0-255 = 0-100 %" + (" (everything the media plays)" if geo == "Master" else " (this layer's level)")
         elif kind == "index":
             v = f"0 = keep, 1-255 = {x['what']} number"
         elif kind == "trig":
             v = "0-9 nothing, " + ", ".join(f"{10 + i * 40}-{49 + i * 40} {it}" for i, it in enumerate(x["items"]))
         elif kind == "choice":
-            v = "0-9 clip's own, " + ", ".join(f"{a}-{b} {it}" for it, (a, b) in zip(x["items"], slot_ranges(len(x["items"])))) + ", 250-255 clip's own"
+            own = "keep" if x.get("own") == "keep" else "clip's own"
+            v = f"0-9 {own}, " + ", ".join(f"{a}-{b} {it}" for it, (a, b) in zip(x["items"], slot_ranges(len(x["items"])))) + f", 250-255 {own}"
         elif kind == "value":
-            v = f"0 = clip's own, 1-{255 if nb == 1 else 65535} = {x['lo']:g}-{x['hi']:g} {x['unit']}".strip()
+            own = "keep" if x.get("own") == "keep" else "clip's own"
+            v = f"0 = {own}, 1-{255 if nb == 1 else 65535} = {x['lo']:g}-{x['hi']:g} {x['unit']}".strip()
         else:
             mid = x.get("mid", (x["lo"] + x["hi"]) / 2)
             v = f"0 = clip's own, 1-{255 if nb == 1 else 65535} = {x['lo']:g}-{x['hi']:g} {x['unit']} (middle = {mid:g})".strip()

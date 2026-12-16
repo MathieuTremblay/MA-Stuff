@@ -17,6 +17,16 @@
 #include "show.hpp"
 #include "stress.hpp"
 
+// Flash scenes: do the two looks play different clips on any media layer?
+static bool mediaClipsDiffer(const Look& x, const Look& y) {
+  for (int i = 0; i < kMediaLayers; ++i) {
+    const std::string a = i < int(x.mediaLayers.size()) ? x.mediaLayers[size_t(i)].clip : std::string();
+    const std::string b = i < int(y.mediaLayers.size()) ? y.mediaLayers[size_t(i)].clip : std::string();
+    if (a != b) return true;
+  }
+  return false;
+}
+
 void App::clearEffect() {
   if (curFx >= 0) fx[curFx]->clear();
   fading = false;
@@ -145,7 +155,7 @@ void App::startFlash(int i) {
   float bpm = st.look.bpm;
   bool bgWas = st.look.bg.on;
   int bgFxWas = st.look.bg.effect;
-  if (st.scenes[i].look.mediaClip != st.look.mediaClip) media.snapNext();  // a flash clip cuts in
+  if (mediaClipsDiffer(st.scenes[i].look, st.look)) media.snapNext();  // a flash clip cuts in
   st.look = st.scenes[i].look;
   st.look.bpm = bpm;
   if (st.look.bg.on != bgWas || st.look.bg.effect != bgFxWas) bgFadeOverride = 0.05f;  // background: snap too
@@ -163,7 +173,7 @@ void App::endFlash() {
   float bpm = st.look.bpm;
   bool bgWas = st.look.bg.on;
   int bgFxWas = st.look.bg.effect;
-  if (flashSave.look.mediaClip != st.look.mediaClip) {  // the clip from before comes back where it was
+  if (mediaClipsDiffer(flashSave.look, st.look)) {  // the clips from before come back where they were
     media.snapNext();
     media.resumeNext();
   }
@@ -253,18 +263,22 @@ void closeShow(App& a) {
   saveShowNow(a);
   logLine("Closed show \"%s\"", a.showName.c_str());
   a.importer.setRoot("");  // a conversion in progress carries on next time the show is opened
-  a.st.look.mediaClip.clear();
+  for (MediaLayerState& m : a.st.look.mediaLayers) m.clip.clear();
   a.showLoaded = false;
   a.st.showMode = false;
 }
 
-void playMediaClip(App& a, const std::string& id) {
+void playMediaClip(App& a, const std::string& id, int layer) {
   Look& l = a.st.look;
-  if (l.mediaClip == id) {
-    a.media.restart();
+  l.mediaLayers.resize(kMediaLayers);
+  if (layer < 0) layer = a.mediaTarget;
+  layer = std::clamp(layer, 0, kMediaLayers - 1);
+  MediaLayerState& m = l.mediaLayers[size_t(layer)];
+  if (m.clip == id) {
+    a.media.restart(layer);
     return;
   }
-  l.mediaClip = id;
+  m.clip = id;
   bool front = l.effect == FX_VIDEO && l.video.source == VIDSRC_MEDIA;
   BgLayer& bg = l.bg;
   bool back = bg.on && bg.effect == FX_VIDEO && bg.fx.video.source == VIDSRC_MEDIA;
@@ -347,6 +361,29 @@ void destroyExternal(App& a) {
 std::string g_captureMedia;  // selftest: save the MEDIA window on its next frame
 MediaEnv mediaEnv(App& a);
 
+// MEDIA window: fullscreen on a chosen screen (or back to a window). display -1 = the screen it is on.
+void mediaToScreen(App& a, int display, bool full) {
+  if (!a.mediaWin) return;
+  LayoutSettings& L = a.st.layout;
+  int n = SDL_GetNumVideoDisplays();
+  if (display >= n) display = -1;
+  // leave fullscreen first, so the window can move
+  if (!platformSetFullscreen(a.mediaWin, false)) SDL_SetWindowFullscreen(a.mediaWin, 0);
+  if (display >= 0) {
+    SDL_Rect r;
+    if (SDL_GetDisplayBounds(display, &r) == 0) {
+      int w = std::min(std::max(640, L.mediaW), r.w - 40), h = std::min(std::max(480, L.mediaH), r.h - 80);
+      SDL_SetWindowSize(a.mediaWin, w, h);
+      SDL_SetWindowPosition(a.mediaWin, r.x + (r.w - w) / 2, r.y + (r.h - h) / 2);
+    }
+  }
+  if (full && !platformSetFullscreen(a.mediaWin, true)) SDL_SetWindowFullscreen(a.mediaWin, SDL_WINDOW_FULLSCREEN_DESKTOP);
+  L.mediaFull = full;
+  if (display >= 0) L.mediaDisplay = display;
+  SDL_RaiseWindow(a.mediaWin);
+  logLine("MEDIA window: %s on screen %d", full ? "fullscreen" : "window", display >= 0 ? display + 1 : SDL_GetWindowDisplayIndex(a.mediaWin) + 1);
+}
+
 void openMediaWindow(App& a) {
   if (a.mediaWin) {
     SDL_RestoreWindow(a.mediaWin);
@@ -380,8 +417,8 @@ void openMediaWindow(App& a) {
   ImGui_ImplOpenGL3_Init("#version 330 core");
   ImGui::SetCurrentContext(mainCtx);
   SDL_GL_MakeCurrent(a.window, a.gl);
-  if (L.mediaFull) platformSetFullscreen(a.mediaWin, true);
   a.mediaWinOpen = true;
+  if (L.mediaFull) mediaToScreen(a, L.mediaDisplay, true);
   logLine("MEDIA window opened");
 }
 
@@ -680,8 +717,9 @@ void buildBgEmitters(App& a, float dt);
 
 MediaEnv mediaEnv(App& a) {
   MediaEnv e;
-  e.ov = &a.mediaOv;
-  e.gain = a.mediaDim;
+  e.ov = a.mediaOv;
+  e.layerGain = a.mediaDim;
+  e.gain = a.mediaMaster;
   e.lib = &a.st.media;
   e.imp = &a.importer;
   e.beat = a.tempo.beat;
@@ -1445,7 +1483,8 @@ int main(int argc, char** argv) {
           a.st.look.bg.fx.video.mode = VID_LIQUID;
         }
         a.st.look.video.source = VIDSRC_INPUT;
-        if (sp.media != 4) a.st.look.mediaClip.clear();  // 4: the DMX media fixture chooses
+        if (sp.media != 4)  // 4: the DMX media fixture chooses
+          for (MediaLayerState& m : a.st.look.mediaLayers) m = MediaLayerState();
         if (sp.media) {
           std::vector<std::string> ids;
           for (const MediaGroup& g : a.st.media.groups)
@@ -1464,9 +1503,9 @@ int main(int argc, char** argv) {
             a.st.look.video.source = VIDSRC_MEDIA;
           }
           int local = frame % kStepFrames;
-          if (!ids.empty() && sp.media != 4) a.st.look.mediaClip = ids[0];  // 4: DMX chooses
+          if (!ids.empty() && sp.media != 4) a.st.look.mediaLayers[0].clip = ids[0];  // 4: DMX chooses
           if (sp.media == 3 && ids.size() > 1 && local >= 30) {
-            a.st.look.mediaClip = ids[1];
+            a.st.look.mediaLayers[0].clip = ids[1];
             ClipSettings& k = findClip(a.st.media, ids[1])->set;
             k.scale = 0.6f;
             k.rotation = 15.f;
@@ -1526,7 +1565,7 @@ int main(int argc, char** argv) {
           for (const MediaGroup& g : a.st.media.groups)
             for (const MediaClip& mc : g.clips)
               if (a.mediaSelected.empty()) a.mediaSelected = mc.id;
-          if (!a.st.media.groups.empty() && a.st.media.groups[0].clips.size() > 1) a.st.look.mediaClip = a.st.media.groups[0].clips[1].id;
+          if (!a.st.media.groups.empty() && a.st.media.groups[0].clips.size() > 1) a.st.look.mediaLayers[0].clip = a.st.media.groups[0].clips[1].id;
         }
         a.st.audio.enabled = true;  // so the UI shots show the audio controls
         a.st.dmx.protocol = 1;
@@ -1685,7 +1724,7 @@ int main(int argc, char** argv) {
       bool back = (look.bg.on || a.bgShown > 0.001f) && look.bg.effect == FX_VIDEO && look.bg.fx.video.source == VIDSRC_MEDIA;
       a.mediaWanted = front || back || a.mediaWinOpen;
       MediaEnv env = mediaEnv(a);
-      a.media.update(env, look.mediaClip, dt, a.mediaWanted);
+      a.media.update(env, look.mediaLayers, dt, a.mediaWanted);
     }
 
     FxCtx c;
@@ -1929,3 +1968,5 @@ int main(int argc, char** argv) {
   SDL_Quit();
   return 0;
 }
+
+void mediaWindowToScreen(App& a, int display, bool full) { mediaToScreen(a, display, full); }

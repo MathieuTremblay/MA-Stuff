@@ -1,7 +1,8 @@
 #pragma once
-// The media player: plays the look's clip (Look::mediaClip) with its own settings, and changes clip with the
-// media layer's transition (CUT / CROSSFADE / FADE THROUGH BLACK). Its picture (output size, premultiplied
-// RGBA) is the MEDIA source of the VIDEO effect - on the BACK layer that is the media layer.
+// The media player: 4 layers (Look::mediaLayers, layer 1 on top), each playing its clip with the clip's own
+// settings and changing clip with a transition (CUT / CROSSFADE / FADE THROUGH BLACK). The layers are mixed
+// (opacity, blend) into one picture (output size, premultiplied RGBA): the MEDIA source of the VIDEO effect -
+// on the BACK layer that is the media layer.
 // Each clip being played has a decoder thread reading HAP frames; the GPU decompresses them.
 #include <map>
 #include <memory>
@@ -37,8 +38,9 @@ struct MediaEnv {
   GLuint liveTex = 0;  // the video input (for the LIVE slot)
   int liveW = 0, liveH = 0;
   float liveLevel = 0;
-  const ClipOverride* ov = nullptr;  // DMX overrides (live, not saved)
-  float gain = 1;                    // the media layer's level (DMX dimmer)
+  const ClipOverride* ov = nullptr;  // DMX overrides per layer (live, not saved): kMediaLayers of them, or null
+  const float* layerGain = nullptr;  // DMX dimmer per layer (kMediaLayers), or null
+  float gain = 1;                    // the whole media picture's level (DMX master dimmer)
 };
 
 class MediaPlayer {
@@ -47,8 +49,8 @@ class MediaPlayer {
   ~MediaPlayer();
   bool init();
   void resize(int W, int H);
-  // Every frame on the GL thread. Follows `clip` (from the look). render = somebody shows the picture.
-  void update(const MediaEnv& env, const std::string& clip, float dt, bool render);
+  // Every frame on the GL thread. Follows the look's layers. render = somebody shows the picture.
+  void update(const MediaEnv& env, const std::vector<MediaLayerState>& layers, float dt, bool render);
   GLuint output() const { return out_.tex; }
   int width() const { return out_.w; }
   int height() const { return out_.h; }
@@ -56,26 +58,27 @@ class MediaPlayer {
   void updatePreview(const MediaEnv& env, const std::string& clip, float dt, int w, int h);
   GLuint preview() const { return prev_.tex; }
   void releasePreview();  // the MEDIA window closed: stop the preview clip
-  void restart();         // the playing clip starts again from its In point
-  void snapNext();        // the next clip change cuts (FLASH scenes)
-  void resumeNext();      // the next clip carries on where it was (FLASH released: back as it was)
-  const std::string& liveClip() const;
-  float livePosition() const;   // 0..1 within the clip, for the MEDIA window
+  void restart(int layer);  // the layer's clip starts again from its In point
+  void snapNext();        // the next clip changes cut (FLASH scenes)
+  void resumeNext();      // the next clips carry on where they were (FLASH released: back as it was)
+  const std::string& liveClip(int layer) const;
+  float livePosition(int layer) const;  // 0..1 within the clip, for the MEDIA window
   float previewPosition() const;
-  std::string status() const;   // e.g. a clip that cannot be read
+  std::string status(int layer) const;  // e.g. a clip that cannot be read
+  GLuint layerTexture(int layer) const;  // the layer alone (MEDIA window thumbnails), 0 = nothing
 
   struct Deck;
 
  private:
-  void renderDeck(const MediaEnv& env, Deck& d, const Target& dst, float weight);
-  void startDeck(const MediaEnv& env, std::unique_ptr<Deck>& d, const std::string& id, bool resume);
+  struct Layer;
+  void renderDeck(const MediaEnv& env, const ClipOverride* ov, Deck& d, const Target& dst, float weight);
+  void startDeck(const MediaEnv& env, const ClipOverride* ov, std::unique_ptr<Deck>& d, const std::string& id, bool resume);
+  void updateLayer(const MediaEnv& env, int i, const std::string& clip, float dt, bool render);
   Program prog_, blur_, copy_;
   Target out_, tmpA_, tmpB_, prev_;
-  std::unique_ptr<Deck> cur_, old_, pre_;
-  float trans_ = 1.f, transDur_ = 0.f;
-  int transType_ = MTRANS_CUT;
+  std::unique_ptr<Deck> pre_;
+  std::unique_ptr<Layer> layers_[kMediaLayers];
   bool snap_ = false, resume_ = false;
-  std::string liveId_;
   struct Saved {
     double pos;
     int dir;

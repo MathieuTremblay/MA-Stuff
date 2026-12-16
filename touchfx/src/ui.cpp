@@ -261,8 +261,9 @@ void EffectParams(App& a) {
     case FX_FLUID: {
       FluidSettings& f = l.fluid;
       SectionLabel("FLUID / SMOKE: LOOK");
-      static const char* looks[] = {"CLASSIC", "INK", "SMOKE", "FLAME", "NEBULA", "GALAXY",
-                                    "AURORA", "LAVA", "MARBLE", "VORTEX", "JET", "PULSE"};
+      static const char* looks[] = {"CLASSIC", "INK",   "SMOKE",  "FLAME",  "NEBULA", "GALAXY", "AURORA",
+                                    "LAVA",    "MARBLE", "VORTEX", "JET",   "PULSE",  "SILK",   "CYCLONE",
+                                    "STIR",    "COMET", "PLASMA", "WATERCLR", "CHROME", "RINGS", "FIREBALL"};
       Choice("flook", looks, FLOOK_COUNT, &f.look, 4, 40 * s);
       static const char* lhelp[] = {
           "Coloured smoke, colours from the colour mode.", "Deep ink in water, palette dark to bright.",
@@ -270,7 +271,11 @@ void EffectParams(App& a) {
           "Gas clouds with twinkling stars inside.", "Spiral arms wound around each finger, with stars.",
           "Curtains of light streaked upwards.", "Molten blobs with a dark crust.",
           "Swirls with marble veins.", "The liquid winds around each finger.",
-          "A thin fast stream from the finger.", "Rings pushed out on every beat."};
+          "A thin fast stream from the finger.", "Rings pushed out on every beat.",
+          "Fine glowing threads where the liquid folds.", "One big storm turning around the middle of the screen.",
+          "Barely there until you stir it fast: marbled swirls.", "A bright head with a long tail.",
+          "Electric bands rippling through the smoke.", "Pigment with darker drying edges.",
+          "Liquid metal with highlights.", "Smoke rings blown out on every beat.", "Rising fire that bursts on the beat."};
       Hint(lhelp[std::clamp(f.look, 0, FLOOK_COUNT - 1)]);
       Pct("Size", &f.size);
       Pct("Force", &f.force);
@@ -283,8 +288,10 @@ void EffectParams(App& a) {
     case FX_PARTICLES: {
       ParticleSettings& p = l.particles;
       SectionLabel("PARTICLES: LOOK");
-      static const char* looks[] = {"CLASSIC", "SPARKLE", "STARDUST", "BURST",  "SPARKLER", "FOUNTAIN", "RAIN",
-                                    "SNOW",    "EMBERS",  "FIREFLIES", "MAGNET", "WARP",    "SWARM",    "COMET"};
+      static const char* looks[] = {"CLASSIC", "SPARKLE",   "STARDUST",  "BURST",  "SPARKLER", "FOUNTAIN", "RAIN",
+                                    "SNOW",    "EMBERS",    "FIREFLIES", "MAGNET", "WARP",     "SWARM",    "COMET",
+                                    "DUST",    "METEOR",    "DANDELION", "BLACK HOLE", "SUPERNOVA", "BUBBLES", "CONFETTI",
+                                    "GLITTER", "GALAXY",    "LIGHTNING"};
       Choice("plook", looks, PLOOK_COUNT, &p.look, 4, 40 * s);
       static const char* lhelp[] = {
           "Glowing dots sprayed from the fingers.", "Twinkling glitter around the fingers.",
@@ -292,7 +299,11 @@ void EffectParams(App& a) {
           "Hot sparks flying off, falling.", "A jet up that falls back down.", "Falling streaks from the fingers.",
           "Flakes drifting down.", "Glowing embers rising and flickering.", "Wandering lights that pulse.",
           "Dust from everywhere pulled into orbit around the fingers.", "Streaks flying out from the fingers.",
-          "A swarm that follows the fingers.", "Long burning tails behind the fingers."};
+          "A swarm that follows the fingers.", "Long burning tails behind the fingers.",
+          "Fine dust carried by an invisible flow.", "Meteors streaking across.", "Seeds blown off, drifting away.",
+          "Matter spiralling into each finger.", "Gathers while you hold, explodes when you let go.",
+          "Bubbles rising and wobbling.", "Multicoloured confetti fluttering down.", "Twinkling glitter falling.",
+          "Spiral arms turning around each finger.", "Crackling electric sparks."};
       Hint(lhelp[std::clamp(p.look, 0, PLOOK_COUNT - 1)]);
       Pct("Amount", &p.amount);
       Pct("Size", &p.size);
@@ -381,18 +392,18 @@ void EffectParams(App& a) {
     case FX_RIBBONS: {
       RibbonSettings& p = l.ribbons;
       SectionLabel("RIBBONS");
-      Hint("Each finger holds a piece of fabric: it hangs, flaps in the air and folds as you move. "
-           "Lift the finger and it lets go and fades.");
-      static const char* motions[] = {"FLAG", "SILK"};
+      Hint("Satin ribbons, like a gymnastics ribbon: each finger holds the end, the ribbon follows through, "
+           "twists in the air and the light slides along it. Let go and it floats away and fades.");
+      static const char* motions[] = {"BANNER", "SILK"};
       Choice("rmotion", motions, RIBBON_MOTION_COUNT, &p.motion, 0, 40 * s);
-      Hint(p.motion == RIBBON_FLAG ? "FLAG: a wide piece of fabric hanging from a pole at your finger."
-                                   : "SILK: a long strand held by one end, like a gymnastics ribbon.");
+      Hint(p.motion == RIBBON_FLAG ? "BANNER: a wide ribbon that waves and turns slowly."
+                                   : "SILK: a long narrow ribbon that spirals.");
       IntSlider("Stripes", &p.bands, 1, 6);
       Pct("Length", &p.length);
       Pct("Width", &p.width);
-      Pct("Wind", &p.wave);
+      Pct("Flow (waves by itself)", &p.wave);
       Pct("Gravity", &p.flow);
-      Pct("Stiffness (silk .. heavy)", &p.brush);
+      Pct("Weight (floaty .. heavy)", &p.brush);
       Pct("Twist", &p.taper);
       Pct("Shine (matte .. satin)", &p.paint);
       Pct("Smoothing", &p.smooth);
@@ -1180,12 +1191,16 @@ void DmxTab(App& a) {
       ImGui::PopStyleColor();
     } else {
       std::snprintf(buf, sizeof(buf), "Uses channels %d-%d of the same universe. Patch the \"TouchFX Media\" fixture "
-                    "(gdtf folder) in mode Layer.", m0, m1);
+                    "(gdtf folder) in mode Media.", m0, m1);
       Hint(buf);
     }
-    Hint("Folder + Clip choose the clip (folder 1 = the first folder in the MEDIA window). The other channels at 0 "
-         "leave the clip's own settings; above 0 they override them live (nothing saved changes). See DMX-Media chart.");
-    if (a.dmxMediaActive && a.mediaOv.any()) Hint("DMX is overriding settings of the playing clip now.");
+    Hint("Sub-fixtures: Master (media master dimmer and the 4 OUTPUT FX) and Layer 1-4 (layer 1 on top). On a layer, "
+         "Folder + Clip choose the clip (folder 1 = the first folder in the MEDIA window); the other channels at 0 "
+         "leave the clip's own settings, above 0 they override them live (nothing saved changes). See DMX-Media chart. "
+         "The 0.9.6 fixture (31 ch) is replaced: patch the new GDTF.");
+    bool anyOv = false;
+    for (const ClipOverride& o : a.mediaOv) anyOv |= o.any();
+    if (a.dmxMediaActive && anyOv) Hint("DMX is overriding settings of playing clips now.");
   }
 
   SectionLabel("STATUS");

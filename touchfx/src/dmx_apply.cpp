@@ -11,7 +11,8 @@
 
 static_assert(DMX_FN_COUNT <= 64, "App::dmxLast is too small");
 static_assert(D2_COUNT <= 128, "App::dmxLast2 is too small");
-static_assert(DM_COUNT <= 32, "App::dmxMediaLast is too small");
+static_assert(DM_COUNT <= 40 && DMM_COUNT <= 32, "App::dmxMediaLast is too small");
+static_assert(kDmxMediaLayers == kMediaLayers, "one DMX layer per media layer");
 static_assert(kDmxMediaFootprint == kDmxMediaChannels, "update kDmxMediaChannels in app.hpp");
 
 namespace {
@@ -273,29 +274,27 @@ void applyV2(App& a, float dt) {
 // ---- TouchFX Media (the media server's own fixture) -------------------------------------------------------
 // Value channels at 0 leave the clip's own setting; above 0 they override it live (nothing saved changes).
 void resetMediaDmx(App& a) {
-  a.mediaOv = ClipOverride();
-  a.mediaDim = 1.f;
+  for (ClipOverride& o : a.mediaOv) o = ClipOverride();
+  for (float& d : a.mediaDim) d = 1.f;
+  a.mediaMaster = 1.f;
   a.dmxMediaPrimed = false;
   a.dmxMediaActive = false;
-  a.dmxMediaTrig = -1;
+  for (int& t : a.dmxMediaTrig) t = -1;
 }
 
-void applyMediaDmx(App& a) {
+// One layer of the TouchFX Media fixture (base = the layer's first channel, 0-based in the universe).
+void applyMediaLayer(App& a, int layer, int base) {
   const DmxSettings& d = a.st.dmx;
-  if (!d.mediaOn) {
-    if (a.dmxMediaActive) resetMediaDmx(a);
-    return;
-  }
   int vals[DM_COUNT] = {};
   bool present[DM_COUNT] = {};
   for (const DmxMediaChannel& c : kDmxMedia) {
-    int addr = d.mediaAddress - 1 + c.offset;
-    if (addr + c.bytes > 512) continue;  // footprint runs past the end of the universe
+    int addr = base + c.offset;
+    if (addr < 0 || addr + c.bytes > 512) continue;  // footprint runs past the end of the universe
     vals[c.fn] = c.bytes == 2 ? (a.dmxFrame[addr] << 8) | a.dmxFrame[addr + 1] : a.dmxFrame[addr];
     present[c.fn] = true;
   }
-  a.dmxMediaActive = true;
-  auto changed = [&](int f) { return present[f] && (d.lock || !a.dmxMediaPrimed || vals[f] != a.dmxMediaLast[f]); };
+  int* last = a.dmxMediaLast[layer];
+  auto changed = [&](int f) { return present[f] && (d.lock || !a.dmxMediaPrimed || vals[f] != last[f]); };
   // choices: 0-9 / 250-255 = the clip's own (-1), else the slot
   auto choice = [&](int f, int n) {
     if (!present[f]) return -1;
@@ -304,14 +303,15 @@ void applyMediaDmx(App& a) {
     int size = 240 / n;
     return std::min(n - 1, (v - 10) / size);
   };
-  auto v16 = [&](int f, float lo, float hi) {  // 0 = own (-1 marker returned as NaN-free sentinel by caller)
-    return lo + (vals[f] - 1) / 65534.f * (hi - lo);
-  };
+  auto v16 = [&](int f, float lo, float hi) { return lo + (vals[f] - 1) / 65534.f * (hi - lo); };
   auto v8 = [&](int f, float lo, float hi) { return lo + (vals[f] - 1) / 254.f * (hi - lo); };
   auto on = [&](int f) { return present[f] && vals[f] > 0; };
+  MediaLayerState& ls = a.st.look.mediaLayers[size_t(layer)];
 
-  // ---- continuous: the layer level and the live overrides ----
-  a.mediaDim = present[DM_DIMMER] ? vals[DM_DIMMER] / 255.f : 1.f;
+  // ---- continuous: the layer level, its blend and the live overrides ----
+  a.mediaDim[layer] = present[DM_DIMMER] ? vals[DM_DIMMER] / 255.f : 1.f;
+  int bl = choice(DM_BLEND, MBLEND_COUNT);
+  if (bl >= 0 && changed(DM_BLEND)) ls.blend = bl;
   ClipOverride o;
   o.play = choice(DM_PLAYMODE, PLAY_COUNT);
   if (on(DM_SPEED)) o.speed = v16(DM_SPEED, 0.f, 4.f);
@@ -335,7 +335,7 @@ void applyMediaDmx(App& a) {
   if (on(DM_HUE)) o.hue = v8(DM_HUE, -180.f, 180.f);
   if (on(DM_SATURATION)) o.saturation = v8(DM_SATURATION, 0.f, 2.f);
   if (on(DM_BLUR)) o.blur = v8(DM_BLUR, 0.f, 1.f);
-  a.mediaOv = o;
+  a.mediaOv[layer] = o;
 
   // ---- folder + clip: what the console says when DMX starts, then last change wins (the touch screen can choose
   //      clips until the console changes Folder or Clip again) ----
@@ -344,22 +344,73 @@ void applyMediaDmx(App& a) {
     int f = vals[DM_FOLDER] - 1, c = vals[DM_CLIP] - 1;
     if (f < int(m.groups.size()) && c < int(m.groups[size_t(f)].clips.size())) {
       const std::string& id = m.groups[size_t(f)].clips[size_t(c)].id;
-      if (a.st.look.mediaClip != id) playMediaClip(a, id);
+      if (ls.clip != id) playMediaClip(a, id, layer);
     } else {
-      logLine("DMX media: there is no clip %d in folder %d", c + 1, f + 1);
+      logLine("DMX media: layer %d: there is no clip %d in folder %d", layer + 1, c + 1, f + 1);
     }
   }
   // ---- control: fires once when entering a range ----
   int cr = present[DM_CONTROL] ? trigRange(vals[DM_CONTROL], 3) : -1;
-  if (cr != a.dmxMediaTrig && cr >= 0 && a.dmxMediaPrimed) {
+  if (cr != a.dmxMediaTrig[layer] && cr >= 0 && a.dmxMediaPrimed) {
     switch (cr) {
-      case 0: a.media.restart(); break;
-      case 1: a.st.look.mediaClip.clear(); break;
-      default: playMediaClip(a, kMediaLive); break;
+      case 0: a.media.restart(layer); break;
+      case 1: ls.clip.clear(); break;
+      default: playMediaClip(a, kMediaLive, layer); break;
     }
   }
-  a.dmxMediaTrig = cr;
-  for (int i = 0; i < DM_COUNT && i < 32; ++i) a.dmxMediaLast[i] = vals[i];
+  a.dmxMediaTrig[layer] = cr;
+  for (int i = 0; i < DM_COUNT && i < 40; ++i) last[i] = vals[i];
+}
+
+// The TouchFX Media fixture: Master (media master dimmer, OUTPUT FX) + 4 layers.
+// Layer value channels at 0 leave the clip's own setting; above 0 they override it live (nothing saved changes).
+// Master FX channels at 0 keep what is set on the panel; last change wins.
+void applyMediaDmx(App& a) {
+  const DmxSettings& d = a.st.dmx;
+  if (!d.mediaOn) {
+    if (a.dmxMediaActive) resetMediaDmx(a);
+    return;
+  }
+  a.dmxMediaActive = true;
+  a.st.look.mediaLayers.resize(kMediaLayers);
+  int base = d.mediaAddress - 1;
+  // ---- master ----
+  int mv[DMM_COUNT] = {};
+  bool mp[DMM_COUNT] = {};
+  for (const DmxMediaChannel& c : kDmxMediaMaster) {
+    int addr = base + c.offset;
+    if (addr + c.bytes > 512) continue;
+    mv[c.fn] = a.dmxFrame[addr];
+    mp[c.fn] = true;
+  }
+  a.mediaMaster = mp[DMM_MDIMMER] ? mv[DMM_MDIMMER] / 255.f : 1.f;
+  auto mchanged = [&](int f) { return mp[f] && (d.lock || !a.dmxMediaPrimed || mv[f] != a.dmxMediaMasterLast[f]); };
+  auto mchoice = [&](int f, int n) {
+    int v = mv[f];
+    if (!mp[f] || v < 10 || v > 249) return -1;
+    return std::min(n - 1, (v - 10) / (240 / n));
+  };
+  OutputFxSettings& ofx = a.st.look.outFx;
+  ofx.slots.resize(kOutFxSlots);
+  for (int k = 0; k < kOutFxSlots; ++k) {
+    OutFxSlot& f = ofx.slots[size_t(k)];
+    int e = DMM_FX1_EFFECT + k * 6;  // effect, mode, amount, A, B, beat
+    int ch = mchoice(e, 1 + OFX_COUNT);
+    if (mchanged(e) && ch >= 0) {
+      f.on = ch > 0;
+      if (ch > 0) f.type = ch - 1;
+    }
+    int md = mchoice(e + 1, 4);
+    if (mchanged(e + 1) && md >= 0) f.mode = md;
+    if (mchanged(e + 2) && mv[e + 2] > 0) f.amount = (mv[e + 2] - 1) / 254.f;
+    if (mchanged(e + 3) && mv[e + 3] > 0) f.a = (mv[e + 3] - 1) / 254.f;
+    if (mchanged(e + 4) && mv[e + 4] > 0) f.b = (mv[e + 4] - 1) / 254.f;
+    int bt = mchoice(e + 5, 2);
+    if (mchanged(e + 5) && bt >= 0) f.beat = bt == 1;
+  }
+  for (int i = 0; i < DMM_COUNT && i < 32; ++i) a.dmxMediaMasterLast[i] = mv[i];
+  // ---- layers ----
+  for (int L = 0; L < kMediaLayers; ++L) applyMediaLayer(a, L, base + kDmxMediaMasterSize + L * kDmxMediaLayerSize);
   a.dmxMediaPrimed = true;
 }
 

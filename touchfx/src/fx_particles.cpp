@@ -45,7 +45,8 @@ class Particles : public Effect {
     bool beatHit = std::floor(c.beat) != std::floor(lastBeat);
     lastBeat = c.beat;
     // ---- spawn ----
-    static const float kRateMul[PLOOK_COUNT] = {1.f, 0.5f, 0.6f, 0.15f, 1.2f, 1.f, 0.8f, 0.35f, 0.35f, 0.08f, 0.6f, 0.9f, 0.25f, 1.3f};
+    static const float kRateMul[PLOOK_COUNT] = {1.f, 0.5f, 0.6f, 0.15f, 1.2f, 1.f, 0.8f, 0.35f, 0.35f, 0.08f, 0.6f, 0.9f, 0.25f, 1.3f,
+                                                0.7f, 0.05f, 0.25f, 0.8f, 0.6f, 0.08f, 0.35f, 0.5f, 0.9f, 0.9f};
     float rate = mixf(30.f, 2500.f, s.amount * s.amount) * c.drive * kRateMul[look];
     int perEmitter = int(c.live.size());
     if (perEmitter > 0) {
@@ -57,6 +58,7 @@ class Particles : public Effect {
         spawnAcc[i % kMaxSplats] -= n;
         // BURST: a big explosion on every beat
         if (look == PLOOK_BURST && beatHit && !c.releasing) n += int(mixf(60.f, 700.f, s.amount) / std::sqrt(float(perEmitter)));
+        if (look == PLOOK_SUPERNOVA && c.releasing) n = 0;  // it only gathers while held
         for (int k = 0; k < n && int(ps.size()) < kMaxParticles; ++k) spawn(c, s, e, px);
       }
     }
@@ -68,8 +70,83 @@ class Particles : public Effect {
     fingers.clear();
     for (const Emitter& e : c.shapeEmitters()) fingers.push_back(Vec2(e.pos.x * aspect, e.pos.y));
     float t = c.time;
+    // SUPERNOVA: let go = everything gathered explodes outwards
+    bool held = c.touching && !c.releasing;
+    if (look == PLOOK_SUPERNOVA && wasHeld && !held) {
+      for (Particle& p : ps) {
+        if (fingers.empty()) break;
+        Vec2 f = fingers[size_t(p.touch) % fingers.size()];
+        Vec2 d = p.pos - f;
+        float l = std::max(0.005f, length(d));
+        float sp = mixf(0.3f, 1.6f, s.speed) * (0.5f + p.rnd);
+        p.vel = d * (sp / l);
+        p.maxLife = p.life = mixf(0.6f, 2.f, s.life) * (0.6f + 0.6f * p.rnd);
+      }
+    }
+    wasHeld = held;
     for (Particle& p : ps) {
       switch (look) {
+        case PLOOK_DUST: {  // an invisible flow (curl of a moving noise field)
+          float fx = std::sin(p.pos.y * 6.f + t * 0.7f) + std::sin(p.pos.y * 13.f - t * 0.4f + p.pos.x * 3.f) * 0.5f;
+          float fy = std::cos(p.pos.x * 5.f - t * 0.6f) + std::cos(p.pos.x * 11.f + t * 0.5f + p.pos.y * 4.f) * 0.5f;
+          Vec2 flow(fx, fy);
+          p.vel = p.vel + (flow * (0.12f + 0.25f * s.speed) - p.vel) * std::min(1.f, 2.5f * sdt);
+          break;
+        }
+        case PLOOK_DANDELION:
+          p.vel = p.vel * std::exp(-0.6f * sdt);
+          p.vel.y += 0.04f * sdt;
+          p.pos.x += std::sin(t * 1.1f + p.phase * 30.f) * 0.03f * sdt;
+          break;
+        case PLOOK_BLACKHOLE:
+        case PLOOK_GALAXY: {
+          if (fingers.empty()) { p.vel *= drag; break; }
+          Vec2 f = fingers[size_t(p.touch) % fingers.size()];
+          Vec2 d = f - p.pos;
+          float l = std::max(0.01f, length(d));
+          Vec2 n = d * (1.f / l), tg(-n.y, n.x);
+          if (look == PLOOK_BLACKHOLE) {  // spiral in, faster and faster, gone at the centre
+            p.vel = tg * (0.25f / std::sqrt(l)) + n * (0.08f / std::sqrt(l));
+            if (l < 0.012f) p.life = 0;
+          } else {  // orbit, drifting slowly outwards (spiral arms)
+            p.vel = tg * (0.35f * (0.4f + s.speed)) * (0.6f + 0.4f / (1.f + l * 6.f)) - n * 0.03f;
+          }
+          break;
+        }
+        case PLOOK_SUPERNOVA:
+          if (held && !fingers.empty()) {  // gathering: drawn in to the finger
+            Vec2 f = fingers[size_t(p.touch) % fingers.size()];
+            Vec2 d = f - p.pos;
+            float l = std::max(0.01f, length(d));
+            p.vel = p.vel * std::exp(-2.f * sdt) + d * (1.5f * sdt / l) + Vec2(-d.y, d.x) * (2.f * sdt);
+            p.life = std::max(p.life, 0.5f);
+          } else {
+            p.vel *= std::exp(-0.8f * sdt);
+          }
+          break;
+        case PLOOK_BUBBLES:
+          p.vel = p.vel * std::exp(-1.f * sdt);
+          p.vel.y += 0.12f * sdt;
+          p.pos.x += std::sin(t * 2.f + p.phase * 20.f) * 0.05f * sdt;
+          break;
+        case PLOOK_CONFETTI:
+          p.vel = p.vel * std::exp(-1.5f * sdt);
+          p.vel.y -= 0.15f * sdt;
+          p.pos.x += std::sin(t * 4.f + p.phase * 30.f) * 0.08f * sdt;
+          break;
+        case PLOOK_GLITTER:
+          p.vel = p.vel * std::exp(-0.5f * sdt);
+          p.vel.y -= 0.06f * sdt;
+          break;
+        case PLOOK_LIGHTNING: {  // jagged: the direction jumps every few frames
+          if (rng.next() < 0.35f) {
+            float sp = length(p.vel);
+            float a = std::atan2(p.vel.y, p.vel.x) + rng.range(-1.1f, 1.1f);
+            p.vel = Vec2(std::cos(a), std::sin(a)) * sp;
+          }
+          break;
+        }
+        case PLOOK_METEOR: break;  // straight, no drag
         case PLOOK_RAIN: p.vel.y -= 2.2f * sdt; break;
         case PLOOK_SNOW:
           p.vel = p.vel * std::exp(-2.f * sdt);
@@ -124,7 +201,8 @@ class Particles : public Effect {
              ps.end());
 
     // ---- draw ----
-    static const float kTrailMin[PLOOK_COUNT] = {0, 0, 0.3f, 0.2f, 0.45f, 0.3f, 0.6f, 0, 0.2f, 0.3f, 0.35f, 0.65f, 0.3f, 0.75f};
+    static const float kTrailMin[PLOOK_COUNT] = {0, 0, 0.3f, 0.2f, 0.45f, 0.3f, 0.6f, 0, 0.2f, 0.3f, 0.35f, 0.65f, 0.3f, 0.75f,
+                                                 0.45f, 0.88f, 0.2f, 0.6f, 0.45f, 0, 0, 0.2f, 0.55f, 0.8f};
     float tr = std::max(s.trail, kTrailMin[look]);
     float decay = std::exp(-dt * mixf(60.f, 1.2f, tr));
     fxFade(trail, decay * c.fadeMul);
@@ -150,6 +228,11 @@ class Particles : public Effect {
         a *= 0.6f + 0.4f * std::sin(c.time * 9.f + p.phase * 50.f);
       } else if (look == PLOOK_SNOW) {
         sz *= 0.8f;
+      } else if (look == PLOOK_GLITTER || look == PLOOK_CONFETTI) {  // turning: flashes as it faces you
+        float tw = 0.5f + 0.5f * std::sin(c.time * (5.f + p.rnd * 9.f) + p.phase * 40.f);
+        a *= look == PLOOK_GLITTER ? 0.2f + 1.3f * tw * tw * tw : 0.45f + 0.55f * tw;
+      } else if (look == PLOOK_BUBBLES) {
+        a *= 0.55f;
       }
       if (s.strobe == PSTROBE_SYNC && !syncOn) continue;
       if (s.strobe == PSTROBE_SPARKLE && fractf(float(strobeBeat) + p.phase) > 0.35f) continue;
@@ -162,6 +245,7 @@ class Particles : public Effect {
         case COLOR_VIDEO: t = p.vidT; break;
         default: t = c.colorT(nullptr, age, p.rnd);
       }
+      if (look == PLOOK_CONFETTI) t = p.rnd;  // every piece its own colour
       Vec3 col = c.color(t) * 2.6f;
       float sx = p.pos.x / aspect * c.W, sy = p.pos.y * c.H;
       verts.push_back({sx, sy, col.x, col.y, col.z, a * alphaScale, sz});
@@ -251,6 +335,72 @@ class Particles : public Effect {
         p.vel = ev * -0.15f + dir * (sp * 0.15f * (0.2f + s.spread));
         p.size *= 0.9f;
         break;
+      case PLOOK_DUST:
+        p.pos += Vec2(std::cos(ang), std::sin(ang)) * rng.range(0.f, 0.05f + 0.1f * s.spread);
+        p.vel = ev * 0.2f;
+        p.maxLife = p.life = p.life * 2.f;
+        p.size *= 0.35f;
+        break;
+      case PLOOK_METEOR: {  // streaks across, all the same way (down and to the side)
+        float a = -2.3f + rng.range(-0.15f, 0.15f);
+        p.vel = Vec2(std::cos(a), std::sin(a)) * (0.8f + sp * 2.f) * rng.range(0.8f, 1.2f);
+        p.maxLife = p.life = std::max(p.life, 1.2f);
+        p.size *= 0.7f;
+        break;
+      }
+      case PLOOK_DANDELION:
+        p.vel = dir * (sp * 0.25f) + Vec2(0.03f, 0.04f);
+        p.maxLife = p.life = p.life * 2.5f;
+        p.size *= 0.5f;
+        break;
+      case PLOOK_BLACKHOLE: {
+        float r = rng.range(0.08f, 0.22f) * (0.5f + s.spread);
+        p.pos = Vec2(e.pos.x * aspect, e.pos.y) + Vec2(std::cos(ang), std::sin(ang)) * r;
+        p.vel = Vec2(0, 0);
+        p.maxLife = p.life = 6.f;
+        p.size *= 0.45f;
+        break;
+      }
+      case PLOOK_SUPERNOVA: {
+        float r = rng.range(0.05f, 0.3f) * (0.5f + s.spread);
+        p.pos = Vec2(e.pos.x * aspect, e.pos.y) + Vec2(std::cos(ang), std::sin(ang)) * r;
+        p.vel = Vec2(0, 0);
+        p.maxLife = p.life = 3.f;
+        p.size *= 0.45f;
+        break;
+      }
+      case PLOOK_BUBBLES:
+        p.pos += Vec2(std::cos(ang), std::sin(ang)) * rng.range(0.f, 0.05f);
+        p.vel = Vec2(rng.range(-0.03f, 0.03f), rng.range(0.03f, 0.08f));
+        p.maxLife = p.life = p.life * 2.f;
+        p.size *= 1.6f;
+        break;
+      case PLOOK_CONFETTI:
+        p.vel = dir * (sp * 0.6f) + Vec2(0, 0.25f);
+        p.maxLife = p.life = p.life * 2.f;
+        p.size *= 0.6f;
+        break;
+      case PLOOK_GLITTER:
+        p.pos += Vec2(rng.range(-0.12f, 0.12f) * (0.3f + s.spread), rng.range(0.f, 0.04f));
+        p.vel = Vec2(rng.range(-0.02f, 0.02f), -rng.range(0.03f, 0.1f));
+        p.maxLife = p.life = p.life * 2.f;
+        p.size *= 0.4f;
+        break;
+      case PLOOK_GALAXY: {  // born along two spiral arms
+        float arm = (rng.next() < 0.5f ? 0.f : kPi) + c.time * 0.6f;
+        float r = rng.range(0.f, 0.18f) * (0.5f + s.spread);
+        float a = arm + r * 14.f;
+        p.pos = Vec2(e.pos.x * aspect, e.pos.y) + Vec2(std::cos(a), std::sin(a)) * r;
+        p.vel = Vec2(0, 0);
+        p.maxLife = p.life = p.life * 2.f;
+        p.size *= 0.4f;
+        break;
+      }
+      case PLOOK_LIGHTNING:
+        p.vel = dir * (0.6f + sp * 1.5f);
+        p.maxLife = p.life = std::min(p.life, 0.45f);
+        p.size *= 0.55f;
+        break;
       default: break;
     }
     p.rnd = rng.next();
@@ -272,6 +422,7 @@ class Particles : public Effect {
   float alphaScale = 1;
   int look = 0;
   double lastBeat = 0;
+  bool wasHeld = false;
   std::vector<Vec2> fingers;
 };
 

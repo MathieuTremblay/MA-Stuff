@@ -273,7 +273,14 @@ void mediaAction(App& a) {
     for (const MediaClip& c : g.clips) ids.push_back(c.id);
   switch (irnd(0, 10)) {
     case 0: case 1: case 2:
-      l.mediaClip = ids[size_t(irnd(0, int(ids.size()) - 1))];
+      l.mediaLayers.resize(kMediaLayers);
+      {
+        MediaLayerState& ml = l.mediaLayers[size_t(irnd(0, kMediaLayers - 1))];
+        ml.clip = chance(0.15f) ? std::string() : ids[size_t(irnd(0, int(ids.size()) - 1))];
+        ml.opacity = rnd(0.f, 1.f);
+        ml.blend = irnd(0, MBLEND_COUNT - 1);
+        ml.bypass = chance(0.1f);
+      }
       count("media clip");
       break;
     case 3:
@@ -335,19 +342,33 @@ void mediaAction(App& a) {
     case 7:
       m.transition = irnd(0, MTRANS_COUNT - 1);
       m.transTime = rnd() * 2.f;
-      if (chance(0.3f)) a.media.restart();
+      if (chance(0.3f)) a.media.restart(irnd(0, kMediaLayers - 1));
+      a.mediaTarget = irnd(0, kMediaLayers - 1);
       count("media transition");
       break;
     case 8:  // the MEDIA window opens / closes, with a clip in its preview
-      if (a.mediaWin) a.wantCloseMediaWin = true;
-      else a.wantMediaWin = true;
+      if (a.mediaWin && chance(0.4f)) {  // moved to a screen / fullscreen / back to a window
+        mediaWindowToScreen(a, irnd(-1, SDL_GetNumVideoDisplays() - 1), chance(0.5f));
+        count("media screen");
+      } else if (a.mediaWin) {
+        a.wantCloseMediaWin = true;
+      } else {
+        a.wantMediaWin = true;
+      }
       a.mediaSelected = ids[size_t(irnd(0, int(ids.size()) - 1))];
       count("media window");
       break;
     default:  // a flash-style snap back
       a.media.snapNext();
       if (chance(0.5f)) a.media.resumeNext();
-      l.mediaClip = ids[size_t(irnd(0, int(ids.size()) - 1))];
+      l.mediaLayers.resize(kMediaLayers);
+      {
+        MediaLayerState& ml = l.mediaLayers[size_t(irnd(0, kMediaLayers - 1))];
+        ml.clip = chance(0.15f) ? std::string() : ids[size_t(irnd(0, int(ids.size()) - 1))];
+        ml.opacity = rnd(0.f, 1.f);
+        ml.blend = irnd(0, MBLEND_COUNT - 1);
+        ml.bypass = chance(0.1f);
+      }
       count("media snap");
       break;
   }

@@ -83,9 +83,9 @@ Swipe up/down anywhere in the panel to scroll (sliders: swipe sideways to change
 | **FRONT / BACK** | Which layer the LIVE controls edit. **FRONT** (orange) is the effect you play with your fingers. **BACK** (blue) is the background layer: the effect bar, sliders, mirror and speed then edit the background (see *Background layer*). |
 | **OUTPUT FX** | The third button next to FRONT / BACK (0.9.7): 4 effect slots applied, in order, to the final picture, so they show everywhere: the external screen / projector, NDI, Spout and the preview. Each slot: on / off, the effect and its settings, and **PULSE ON THE BEAT**. Effects: **PIXELATE** (from tiny to huge pixels: square, round **DOTS** like an LED wall, **HEX** or LED **LINES**; gap and softness), **RGB SPLIT** (+ glitch slices), **MIRROR** (L|R, U|D, quad, kaleido), **BLUR / GLOW**, **COLOUR** (hue, invert, mono, tint, contrast), **TRAILS** (fade, zoom or spin feedback), **WAVE** (horizontal, vertical, ripple), **SCANLINES** (lines or VHS), **POSTERIZE**, **EDGES** (or neon). The button shows how many are on; **ALL OUTPUT FX OFF** turns them off at once. Scenes and cues store them. |
 | **Video** | The video input played with the fingers (choose the input in *SETTINGS → VIDEO IN*): **REVEAL** (paint the video into view, it fades back over the trail time), **LIQUID** (push the picture like a liquid), **RIPPLE** (water ripples bend it), **KALEIDO** (kaleidoscope around your first finger), **PIXEL** (big pixels where your fingers go), **WARP** (swirl / pinch around each finger), **CLEAN** (just the video, nothing added). **ALWAYS ON** keeps the picture up without fingers and it never fades on release (with REVEAL, the unpainted video shows at the *base level*). **FREEZE** (or the **F** key) holds the current frame for both layers, even through a lost signal, until you tap it again (header: *VIDEO FROZEN*; not stored in scenes or cues). The video always goes out exactly like the source: the LOOK (glow, saturation, brightness) only applies to the effects, and with the alpha channel on the video stays opaque. At the default *Video level* (80 %) the picture is 1:1; above it is boosted. Capture cards / cameras: TouchFX uses the colour range and matrix the device reports (full range or video range, BT.601 or BT.709). Fit: fill, fit or stretch. The palette only colours the glow / highlights the effect adds (Glow at 0 = pure video) and the gradient that stands in when there is no input. |
-| **Fluid looks** | **LOOK** in the Fluid settings (0.9.7): **CLASSIC** (coloured smoke, the colour mode applies), **INK**, **SMOKE**, **FLAME** (rises, hot core), **NEBULA** (gas with twinkling stars), **GALAXY** (spiral arms wound around each finger, with stars), **AURORA** (curtains of light streaked upwards), **LAVA** (molten blobs with a dark crust), **MARBLE** (veins), **VORTEX** (the liquid winds around each finger), **JET** (a thin fast stream), **PULSE** (rings pushed out on every beat). All but CLASSIC are coloured by how dense the smoke is: the palette's low colour at the thin edges, mid in the body, high in the core. |
-| **Particle looks** | **LOOK** in the Particles settings (0.9.7): **CLASSIC**, **SPARKLE** (twinkling glitter), **STARDUST** (glinting dust left along your path), **BURST** (explodes on every beat), **SPARKLER** (hot sparks falling), **FOUNTAIN**, **RAIN**, **SNOW**, **EMBERS** (rising, flickering), **FIREFLIES** (wandering, pulsing), **MAGNET** (dust from all over the screen pulled into orbit around your fingers), **WARP** (streaks flying out), **SWARM** (follows your fingers), **COMET** (long burning tails). The usual sliders still apply. |
-| **Ribbons** | Real fabric, simulated in 3D and lit (0.9.7): each finger holds a piece of cloth that hangs, flaps in the air and folds as you move. **FLAG**: a wide piece hanging from a short pole at your finger. **SILK**: a long narrow strand held by one end, like a gymnastics ribbon; it trails, curls and spirals. **Stripes** (1–6 colour bands across the fabric, palette low / mid / high), **Length**, **Width**, **Wind** (gusts and flutter), **Gravity**, **Stiffness** (light silk to heavy cloth), **Twist** (how the silk spirals), **Shine** (matte to satin sheen), **Smoothing** (your hand trails the finger a little), **Glow**. Lift the finger and it lets go: the fabric keeps moving and fades. |
+| **Fluid looks** | **LOOK** in the Fluid settings (0.9.7): **CLASSIC** (coloured smoke, the colour mode applies), **INK**, **SMOKE**, **FLAME** (rises, hot core), **NEBULA** (gas with twinkling stars), **GALAXY** (spiral arms wound around each finger, with stars), **AURORA** (curtains of light streaked upwards), **LAVA** (molten blobs with a dark crust), **MARBLE** (veins), **VORTEX** (the liquid winds around each finger), **JET** (a thin fast stream), **PULSE** (rings pushed out on every beat). All but CLASSIC are coloured by how dense the smoke is: the palette's low colour at the thin edges, mid in the body, high in the core. 0.9.8 adds **SILK** (glowing threads where the liquid folds), **CYCLONE** (one big storm turning around the middle), **STIR** (only shows when stirred fast), **COMET**, **PLASMA**, **WATERCOLOUR** (darker drying edges), **CHROME** (liquid metal), **SMOKE RINGS** (blown out on the beat), **FIREBALL**. |
+| **Particle looks** | **LOOK** in the Particles settings (0.9.7): **CLASSIC**, **SPARKLE** (twinkling glitter), **STARDUST** (glinting dust left along your path), **BURST** (explodes on every beat), **SPARKLER** (hot sparks falling), **FOUNTAIN**, **RAIN**, **SNOW**, **EMBERS** (rising, flickering), **FIREFLIES** (wandering, pulsing), **MAGNET** (dust from all over the screen pulled into orbit around your fingers), **WARP** (streaks flying out), **SWARM** (follows your fingers), **COMET** (long burning tails). The usual sliders still apply. 0.9.8 adds **DUST** (carried by an invisible flow), **METEOR**, **DANDELION**, **BLACK HOLE** (spirals into each finger), **SUPERNOVA** (gathers while you hold, explodes when you let go), **BUBBLES**, **CONFETTI**, **GLITTER**, **GALAXY** (spiral arms), **LIGHTNING**. |
+| **Ribbons** | Satin ribbons, like a rhythmic gymnastics ribbon (0.9.8): each finger holds the end of a long band that follows through with real inertia, twists in the air (you see its front and its back) and catches the light along its length. **SILK**: long and narrow, spirals. **BANNER**: wide, waves and turns slowly. **Stripes** (1–6 colour bands along it), **Length**, **Width**, **Flow** (how much it waves by itself), **Gravity**, **Weight** (floaty to heavy), **Twist**, **Shine** (matte to satin), **Smoothing**, **Glow**. Let go and it floats away with its own momentum and fades. |
 | **Spectrum** | **CIRCLE** (bars around the finger), **BARS** (an equaliser across the screen laid out by MIRROR: L-R puts the lows in the centre, U-D grows the bars up and down from the middle), **WAVE**, **WATERFALL** (the spectrum's history flowing away from the finger), **SCOPE** (the sound wave itself), **RINGS** (lows inside, highs outside, each ring pumping), **BURST** (every hit throws out a ring of spikes). |
 | **LED grid** | LED-wall tiles: **TRAIL**, **RINGS**, **SPARKLE**, **SCROLL** (colour bands sweeping on the beat, direction from your finger), **EQUALIZER** (VU columns from the audio), **PLASMA**, **RAIN**, **CHECKER** (checker / stripes / quarters flipping on the beat), **RADAR** (sweep around each finger), **VIDEO MAP** (the video input on the tiles), **VU METERS** (big level meters with peak hold), **SPECTRO** (scrolling spectrogram). EQUALIZER, VU METERS and SPECTRO follow MIRROR (L-R: from the centre out, U-D: from the middle row). Square or round tiles, gap, size, and **Bulb**: incandescent lamps (amber when dim, warm white at full, slow to heat up and cool down, a glowing round bulb). |
 | **Lasers** | Laser-show modes: **FAN** (fan of beams from the finger), **AIM** (projectors along the bottom converge on your finger), **TUNNEL** (rings on the beat), **WAVE**, **SCAN**, **WEB**. *Swing* sweeps on the beat and *Rotation* turns the beams, both following the **swing pattern** (**TOGETHER**, **MIRROR** each side opposite, **WAVE** one after the other / the fan opens and closes, **RANDOM** each beam its own direction, speed and start, re-picked at every touch); *Scatter* gives each beam a random angle offset; *Chase* makes beams blink in sequence / alternate / random. |
@@ -130,6 +130,17 @@ it; **MEDIA** in TouchFX opens it or brings it to the front.
 
 The window shows the **CLIPS** with **PREVIEW / PLAYING** under them and the **CLIP SETTINGS** on the right; drag the
 bars between them to resize (remembered; **RESET LAYOUT** puts them back).
+
+**SCREEN** (top right of the MEDIA window, 0.9.8) puts it **fullscreen on any screen** (the list shows each screen's
+size and which one TouchFX and the external output are on), or back to a normal window; it remembers the screen for
+next time. **FULLSCREEN** switches fullscreen on the screen it is on.
+
+**LAYERS** (0.9.8, bottom left): **4 media layers**, mixed into the one media picture, **layer 1 on top**, then 2 under
+it, and so on. Tap a layer to make it the **target** (orange): tapping a clip (or **PLAY ON LAYER n**) plays it on the
+target layer, so you can load a clip on layer 1 while layer 2 keeps playing. Each layer has its **opacity**, its
+**blend** (NORMAL, ADD, SCREEN, MULT; tap to change), **SHOWN / HIDDEN** (hidden keeps playing) and **CLEAR**, and shows
+its own picture. A clip keeps one set of settings wherever it plays; tags **L1-L4** on a clip show which layers play
+it. **PLAYING** shows all layers mixed; RESTART / STOP act on the target layer. Scenes and cues store all 4 layers.
 
 - **+ IMPORT** opens the import window on top of the media screen. It works like the Windows file explorer: **< / >** (back, forward), **UP**, an address bar (tap a part of
   the path to go there), **Quick access** (Desktop, Videos, Pictures, Documents, Downloads) and **This PC** (every
@@ -225,25 +236,28 @@ With **Art-Net**, TouchFX answers the console's Art-Net polls, so it appears in 
 tab shows which console has seen it. Channel chart: [`docs/DMX.md`](docs/DMX.md). *Last change wins* between console and panel; **DMX LOCK** makes the
 console the only master. No console at hand? `python3 tools/dmx_test_sender.py <TouchFX-PC-IP>` sends test DMX (add `--v2` for a scripted Full v2 sequence).
 
-#### TouchFX Media fixture (the media layer from the console)
+#### TouchFX Media fixture (the media server from the console)
 
-A second fixture, like a media server layer: import `gdtf/TouchFX@TouchFX_Media.gdtf` and patch **TouchFX Media**
-(mode *Layer*, 31 ch) in the **same universe**, by default at **address 101**. Turn it on in *SETTINGS → DMX →
-MEDIA FIXTURE* (the address is set there too; TouchFX warns if it overlaps the main fixture).
+One fixture for the whole media server (0.9.8, replaces the 31-channel fixture of 0.9.6: patch it again): import
+`gdtf/TouchFX@TouchFX_Media.gdtf` and patch **TouchFX Media** (mode *Media*, 153 ch) in the **same universe**, by
+default at **address 101**. Turn it on in *SETTINGS → DMX → MEDIA FIXTURE* (the address is set there too; TouchFX
+warns if it overlaps the main fixture). It has sub-fixtures:
 
-- **Dimmer** = the media layer's level. **Folder** + **Clip** (1 = first folder / first clip, as shown in the MEDIA
-  window) choose what plays; it plays on the media layer (the BACK layer is set up for it if needed). Last change wins:
-  the touch screen can still pick clips until the console changes Folder or Clip again.
-- **Control**: restart the clip, stop (nothing playing), or the live video input. It fires when the value changes,
-  not when DMX starts.
-- **Play mode, speed (16 bit), reverse, beat sync, In / Out, transition + time, scale, scale X / Y, position X / Y,
-  rotation (16 bit), gamma, hue, saturation, blur** override the playing clip's own settings **live**: nothing saved
-  with the clip changes, and **0 (or 0-9 on choice channels) = the clip's own setting**. The MEDIA window shows when
-  DMX is overriding.
-- A clip chosen while it is still being converted starts as soon as it is ready.
+- **Master**: the **media master** dimmer (everything the media plays) and the **4 OUTPUT FX slots** (effect or off,
+  mode, amount, settings A / B, pulse on the beat; the same effects as the LIVE tab's OUTPUT FX, on everything going
+  out). FX channels at 0 (choices 0-9) keep what is set on the panel; last change wins.
+- **Layer 1-4** (layer 1 on top): **Dimmer** (the layer's level), **Blend** (normal, add, screen, multiply),
+  **Folder** + **Clip** (1 = first folder / first clip, as shown in the MEDIA window) choose what plays on that layer
+  (the BACK layer is set up for the media if needed; last change wins: the touch screen can still pick clips until the
+  console changes Folder or Clip again), **Control** (restart, stop, live input; fires when the value changes, not
+  when DMX starts), and **play mode, speed, reverse, beat sync, In / Out, transition + time, scale, scale X / Y,
+  position X / Y, rotation, gamma, hue, saturation, blur**, which override the clip's own settings **live** on that
+  layer: nothing saved changes, and **0 (or 0-9 on choice channels) = the clip's own setting**. The MEDIA window
+  shows when DMX is overriding.
 
 Channel chart: [`docs/DMX-Media.md`](docs/DMX-Media.md). Test without a console:
-`python3 tools/dmx_test_sender.py <TouchFX-PC-IP> --media` (cycles clips, scale/position/hue, speed/rotation/dimmer, stop).
+`python3 tools/dmx_test_sender.py <TouchFX-PC-IP> --media` (cycles clips, scale/position/hue, speed/rotation/dimmer,
+stop, two layers, then an output FX from the Master).
 
 The header also shows the **clock**, and **CPU / GPU / RAM** usage (GPU = Windows' 3D engine load, like Task Manager).
 

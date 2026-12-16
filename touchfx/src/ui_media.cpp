@@ -616,10 +616,19 @@ void FilePreview(App& a, float h) {
 
 // =====================================================================================================
 // CLIPS
+// Which layer plays the clip (-1 = none): the target layer first, else the top-most one.
+int layerOf(const App& a, const std::string& id) {
+  const auto& L = a.st.look.mediaLayers;
+  if (a.mediaTarget < int(L.size()) && L[size_t(a.mediaTarget)].clip == id) return a.mediaTarget;
+  for (size_t i = 0; i < L.size(); ++i)
+    if (!id.empty() && L[i].clip == id) return int(i);
+  return -1;
+}
+
 void ClipCell(App& a, const std::string& id, const MediaClip* c, float cw, float th) {
   float s = S();
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  bool live = a.st.look.mediaClip == id;
+  bool live = a.st.look.playsClip(id);
   bool sel = a.mediaSelected == id;
   ImGui::BeginGroup();
   ImVec2 p = ImGui::GetCursorScreenPos();
@@ -655,8 +664,19 @@ void ClipCell(App& a, const std::string& id, const MediaClip* c, float cw, float
   }
   if (live) {
     dl->AddRect(p, p1, ImGui::GetColorU32(kAccent), 4 * s, 0, 4 * s);
-    float pos = a.media.livePosition();
+    float pos = a.media.livePosition(layerOf(a, id));
     dl->AddRectFilled(ImVec2(p.x, p1.y - 4 * s), ImVec2(p.x + cw * pos, p1.y), ImGui::GetColorU32(kAccent));
+    // which layers play it: L1..L4 tags
+    float x = p.x + 6 * s;
+    for (size_t i = 0; i < a.st.look.mediaLayers.size(); ++i) {
+      if (a.st.look.mediaLayers[i].clip != id) continue;
+      char t[8];
+      std::snprintf(t, sizeof(t), "L%d", int(i) + 1);
+      ImVec2 ts = ImGui::CalcTextSize(t);
+      dl->AddRectFilled(ImVec2(x, p1.y - 10 * s - ts.y), ImVec2(x + ts.x + 8 * s, p1.y - 6 * s), ImGui::GetColorU32(kAccent), 3 * s);
+      dl->AddText(ImVec2(x + 4 * s, p1.y - 8 * s - ts.y), IM_COL32(10, 10, 10, 255), t);
+      x += ts.x + 12 * s;
+    }
   }
   if (sel) dl->AddRect(ImVec2(p.x - 2 * s, p.y - 2 * s), ImVec2(p1.x + 2 * s, p1.y + 2 * s), ImGui::GetColorU32(kBack), 5 * s, 0, 2 * s);
   std::string name = c ? c->name : std::string("Live input");
@@ -718,7 +738,7 @@ void Clips(App& a, float h) {
         std::vector<std::string> ids;
         for (const MediaClip& c : g.clips) ids.push_back(c.id);
         for (const std::string& id : ids) {
-          if (a.st.look.mediaClip == id) a.st.look.mediaClip.clear();
+          a.st.look.stopClip(id);
           a.importer.remove(m, id);
         }
         m.groups.erase(m.groups.begin() + g_m.groupView);
@@ -819,7 +839,7 @@ void Clips(App& a, float h) {
         ImGui::TableNextColumn();
         if (c && c->status == CLIP_READY) ImGui::TextColored(kTextDim, "%s", c->alpha ? "HAP Alpha" : "HAP Q");
         ImGui::TableNextColumn();
-        bool live = a.st.look.mediaClip == id;
+        bool live = a.st.look.playsClip(id);
         if (Toggle(live ? "ON" : "PLAY", live, ImVec2(-1, 40 * s), kAccent) && (!c || c->status == CLIP_READY)) goLive(a, id);
         ImGui::PopID();
       };
@@ -843,9 +863,78 @@ void Clips(App& a, float h) {
 
 // =====================================================================================================
 // MONITORS (bottom): preview | playing
+// LAYERS: 4 rows (layer 1 on top). Tap a row to make it the target: tapped clips go there.
+void LayerStrip(App& a, float h) {
+  float s = S();
+  Look& l = a.st.look;
+  l.mediaLayers.resize(kMediaLayers);
+  float W = ImGui::GetContentRegionAvail().x, sp = ImGui::GetStyle().ItemSpacing.y;
+  float rh = std::max(40 * s, (h - sp * (kMediaLayers - 1)) / kMediaLayers);
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  static const char* blends[] = {"NORMAL", "ADD", "SCREEN", "MULT"};
+  for (int i = 0; i < kMediaLayers; ++i) {
+    MediaLayerState& ls = l.mediaLayers[size_t(i)];
+    bool tgt = a.mediaTarget == i;
+    ImGui::PushID(i);
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    dl->AddRectFilled(p, ImVec2(p.x + W, p.y + rh), tgt ? IM_COL32(70, 45, 20, 255) : IM_COL32(28, 28, 34, 255), 5 * s);
+    if (tgt) dl->AddRect(p, ImVec2(p.x + W, p.y + rh), ImGui::GetColorU32(kAccent), 5 * s, 0, 3 * s);
+    // left part (tap = target): number, the layer's picture, the clip's name
+    float th = rh - 8 * s, tw = th * 16.f / 9.f;
+    float leftW = std::min(W * 0.46f, tw + 120 * s);
+    ImVec2 tp(p.x + 34 * s, p.y + 4 * s);
+    char num[8];
+    std::snprintf(num, sizeof(num), "%d", i + 1);
+    ImGui::PushFont(a.fontBig);
+    dl->AddText(ImVec2(p.x + 8 * s, p.y + (rh - ImGui::GetTextLineHeight()) * 0.5f), ImGui::GetColorU32(tgt ? kAccent : kTextDim), num);
+    ImGui::PopFont();
+    dl->AddRectFilled(tp, ImVec2(tp.x + tw, tp.y + th), IM_COL32(0, 0, 0, 255));
+    if (GLuint t = a.media.layerTexture(i))
+      dl->AddImage((ImTextureID)(intptr_t)t, tp, ImVec2(tp.x + tw, tp.y + th), ImVec2(0, 1), ImVec2(1, 0));
+    if (ls.bypass) dl->AddLine(tp, ImVec2(tp.x + tw, tp.y + th), IM_COL32(255, 80, 70, 255), 2 * s);
+    const MediaClip* c = findClip(a.st.media, ls.clip);
+    std::string name = ls.clip == kMediaLive ? "Live input" : (c ? c->name : (ls.clip.empty() ? "(empty)" : "?"));
+    dl->PushClipRect(ImVec2(tp.x + tw + 6 * s, p.y), ImVec2(p.x + leftW, p.y + rh), true);
+    dl->AddText(ImVec2(tp.x + tw + 6 * s, p.y + 4 * s), ImGui::GetColorU32(kTextDim), i == 0 ? "TOP" : (i == kMediaLayers - 1 ? "BOTTOM" : ""));
+    dl->AddText(ImVec2(tp.x + tw + 6 * s, p.y + rh * 0.5f - 2 * s), IM_COL32(235, 235, 235, 255), name.c_str());
+    dl->PopClipRect();
+    if (ImGui::InvisibleButton("tgt", ImVec2(leftW, rh))) a.mediaTarget = i;
+    // right part: opacity, blend, shown / hidden, clear
+    float rx = p.x + leftW + 6 * s, rw = W - leftW - 10 * s;
+    float bh = std::min(30 * s, (rh - 10 * s) * 0.5f);
+    ImGui::SetCursorScreenPos(ImVec2(rx, p.y + 3 * s));
+    ImGui::PushItemWidth(rw);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4 * s, std::max(1.f, (bh - ImGui::GetTextLineHeight()) * 0.5f)));
+    ImGui::SliderFloat("##op", &ls.opacity, 0.f, 1.f, "opacity %.2f");
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) ls.opacity = 1.f;
+    ImGui::PopStyleVar();
+    ImGui::PopItemWidth();
+    float bw = (rw - 2 * ImGui::GetStyle().ItemSpacing.x) / 3;
+    ImGui::SetCursorScreenPos(ImVec2(rx, p.y + rh - bh - 3 * s));
+    ImGui::PushFont(a.fontSmall);
+    if (ImGui::Button(blends[std::clamp(ls.blend, 0, MBLEND_COUNT - 1)], ImVec2(bw, bh))) ls.blend = (ls.blend + 1) % MBLEND_COUNT;
+    ImGui::SameLine();
+    if (Toggle(ls.bypass ? "HIDDEN" : "SHOWN", !ls.bypass, ImVec2(bw, bh), kGo)) ls.bypass = !ls.bypass;
+    ImGui::SameLine();
+    if (Toggle("CLEAR", false, ImVec2(bw, bh), kDanger)) ls.clip.clear();
+    ImGui::PopFont();
+    ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + rh + sp));
+    ImGui::PopID();
+  }
+}
+
 void Monitors(App& a, float h) {
   float s = S();
   BeginPanel("##monitors", ImVec2(ImGui::GetContentRegionAvail().x, h), kPanMon);
+  {  // the layers on the left, the monitors on the right
+    float lw = ImGui::GetContentRegionAvail().x * 0.4f;
+    float lh = ImGui::GetContentRegionAvail().y;
+    ImGui::BeginChild("##layers", ImVec2(lw, lh), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
+    LayerStrip(a, lh);
+    ImGui::EndChild();
+    ImGui::SameLine();
+  }
+  ImGui::BeginChild("##mons", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground);
   float W = ImGui::GetContentRegionAvail().x, sp = ImGui::GetStyle().ItemSpacing.x;
   float colW = (W - sp) * 0.5f;
   float aspect = float(a.out.w) / std::max(1, a.out.h);
@@ -854,8 +943,14 @@ void Monitors(App& a, float h) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const MediaClip* sc = findClip(a.st.media, a.mediaSelected);
   std::string pname = a.mediaSelected == kMediaLive ? "Live input" : (sc ? sc->name : "");
-  const MediaClip* lc = findClip(a.st.media, a.st.look.mediaClip);
-  std::string lname = a.st.look.mediaClip == kMediaLive ? "Live input" : (lc ? lc->name : "(nothing)");
+  int tgt = std::clamp(a.mediaTarget, 0, kMediaLayers - 1);
+  a.st.look.mediaLayers.resize(kMediaLayers);
+  const std::string& tclip = a.st.look.mediaLayers[size_t(tgt)].clip;
+  const MediaClip* lc = findClip(a.st.media, tclip);
+  char lnameBuf[160];
+  std::snprintf(lnameBuf, sizeof(lnameBuf), "(all layers)   layer %d: %s", tgt + 1,
+                tclip == kMediaLive ? "Live input" : (lc ? lc->name.c_str() : "(nothing)"));
+  std::string lname = lnameBuf;
   ImVec2 top = ImGui::GetCursorScreenPos();  // both monitors start here: exactly the same height
   float colH = 0;
   for (int k = 0; k < 2; ++k) {
@@ -870,26 +965,31 @@ void Monitors(App& a, float h) {
     GLuint t = k == 0 ? (a.mediaSelected.empty() ? 0 : a.media.preview()) : a.media.output();
     if (t) dl->AddImage((ImTextureID)(intptr_t)t, p, ImVec2(p.x + mw, p.y + mh), ImVec2(0, 1), ImVec2(1, 0));
     dl->AddRect(p, ImVec2(p.x + mw, p.y + mh), ImGui::GetColorU32(k == 0 ? kBack : kAccent), 3 * s);
-    float pos = k == 0 ? a.media.previewPosition() : a.media.livePosition();
+    float pos = k == 0 ? a.media.previewPosition() : a.media.livePosition(tgt);
     dl->AddRectFilled(ImVec2(p.x, p.y + mh + 2 * s), ImVec2(p.x + mw * pos, p.y + mh + 6 * s), ImGui::GetColorU32(k == 0 ? kBack : kAccent));
     ImGui::Dummy(ImVec2(colW, mh + 8 * s));
     if (k == 0) {
       ImGui::BeginDisabled(a.mediaSelected.empty());
-      if (Toggle("PLAY IT", !a.mediaSelected.empty(), ImVec2(colW, 42 * s), kGo) && (!sc || sc->status == CLIP_READY))
+      char pl[32];
+      std::snprintf(pl, sizeof(pl), "PLAY ON LAYER %d", tgt + 1);
+      if (Toggle(pl, !a.mediaSelected.empty(), ImVec2(colW, 42 * s), kGo) && (!sc || sc->status == CLIP_READY))
         goLive(a, a.mediaSelected);
       ImGui::EndDisabled();
     } else {
       float bw = (colW - sp) * 0.5f;
-      if (ImGui::Button("RESTART", ImVec2(bw, 42 * s))) a.media.restart();
+      char rl[32], sl[32];
+      std::snprintf(rl, sizeof(rl), "RESTART L%d", tgt + 1);
+      std::snprintf(sl, sizeof(sl), "STOP L%d", tgt + 1);
+      if (ImGui::Button(rl, ImVec2(bw, 42 * s))) a.media.restart(tgt);
       ImGui::SameLine();
-      if (Toggle("STOP", false, ImVec2(bw, 42 * s), kDanger)) a.st.look.mediaClip.clear();
+      if (Toggle(sl, false, ImVec2(bw, 42 * s), kDanger)) a.st.look.mediaLayers[size_t(tgt)].clip.clear();
     }
     ImGui::PopID();
     ImGui::EndGroup();
     colH = std::max(colH, ImGui::GetItemRectMax().y - top.y);
   }
   ImGui::SetCursorScreenPos(ImVec2(top.x, top.y + colH + 4 * s));
-  std::string st = a.media.status();
+  std::string st = a.media.status(tgt);
   const Look& l = a.st.look;
   bool shown = (l.effect == FX_VIDEO && l.video.source == VIDSRC_MEDIA) ||
                (l.bg.on && l.bg.effect == FX_VIDEO && l.bg.fx.video.source == VIDSRC_MEDIA);
@@ -897,16 +997,17 @@ void Monitors(App& a, float h) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.5f, 0.4f, 1));
     ImGui::TextWrapped("%s", st.c_str());
     ImGui::PopStyleColor();
-  } else if (a.dmxMediaActive && (a.mediaOv.any() || a.mediaDim < 0.999f)) {
+  } else if (a.dmxMediaActive && (a.mediaOv[tgt].any() || a.mediaDim[tgt] < 0.999f || a.mediaMaster < 0.999f)) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.7f, 0.3f, 1));
-    ImGui::TextWrapped("DMX (TouchFX Media fixture) is overriding the playing clip live%s.",
-                       a.mediaDim < 0.999f ? ", and dimming the layer" : "");
+    ImGui::TextWrapped("DMX (TouchFX Media fixture) is overriding layer %d live%s.", tgt + 1,
+                       a.mediaDim[tgt] < 0.999f || a.mediaMaster < 0.999f ? ", and dimming it" : "");
     ImGui::PopStyleColor();
-  } else if (!shown && !l.mediaClip.empty()) {
+  } else if (!shown && l.anyClip()) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.7f, 0.3f, 1));
     ImGui::TextWrapped("Not on the output: the BACK layer is not on MEDIA (tap a clip's picture to put it there).");
     ImGui::PopStyleColor();
   }
+  ImGui::EndChild();  // ##mons
   ImGui::EndChild();
 }
 
@@ -1017,7 +1118,7 @@ void Settings(App& a, float h) {
     if (Toggle(armed ? "TAP AGAIN TO DELETE" : "DELETE CLIP", armed, ImVec2(w, 36 * s), kDanger)) {
       if (armed) {
         std::string id = c->id;
-        if (a.st.look.mediaClip == id) a.st.look.mediaClip.clear();
+        a.st.look.stopClip(id);
         a.importer.remove(m, id);
         a.mediaSelected.clear();
         g_m.deleteId.clear();
@@ -1405,18 +1506,45 @@ void MediaWindowUI(App& a) {
   else if (!a.showLoaded) ImGui::TextColored(kTextDim, "Open a show to use the media server.");
   if (!ffmpegAvailable()) ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "FFmpeg missing: clips cannot be imported.");
   ImGui::EndGroup();
-  float right = 2 * (170 * s) + sp;
+  float right = 3 * (170 * s) + 2 * sp;
   ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - right - ImGui::GetStyle().WindowPadding.x));
+  {  // SCREEN: put the MEDIA window (fullscreen) on another screen
+    int cur = SDL_GetWindowDisplayIndex(a.mediaWin);
+    char sl[48];
+    std::snprintf(sl, sizeof(sl), "SCREEN %d", cur + 1);
+    if (ImGui::Button(sl, ImVec2(170 * s, 46 * s))) ImGui::OpenPopup("##mscreen");
+    if (ImGui::BeginPopup("##mscreen")) {
+      ImGui::TextColored(kTextDim, "Put the MEDIA window on:");
+      int n = SDL_GetNumVideoDisplays();
+      int touchDisp = SDL_GetWindowDisplayIndex(a.window);
+      for (int d = 0; d < n; ++d) {
+        SDL_Rect r{};
+        SDL_GetDisplayBounds(d, &r);
+        const char* nm = SDL_GetDisplayName(d);
+        char b[160];
+        std::snprintf(b, sizeof(b), "SCREEN %d   %dx%d   %s%s%s##scr%d", d + 1, r.w, r.h, nm ? nm : "",
+                      d == touchDisp ? "   (TouchFX)" : "",
+                      a.st.external.enabled && d == a.st.external.display ? "   (external output!)" : "", d);
+        if (Toggle(b, d == cur, ImVec2(520 * s, 48 * s))) {
+          mediaWindowToScreen(a, d, true);
+          ImGui::CloseCurrentPopup();
+        }
+      }
+      if (ImGui::Button("AS A WINDOW (not fullscreen)", ImVec2(520 * s, 48 * s))) {
+        mediaWindowToScreen(a, -1, false);
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::EndPopup();
+    }
+  }
+  ImGui::SameLine();
   if (ImGui::Button("RESET LAYOUT", ImVec2(170 * s, 46 * s))) {
     LayoutSettings d;
     L.mSetW = d.mSetW, L.mMonH = d.mMonH, L.mNavW = d.mNavW, L.mTreeW = d.mTreeW;
   }
   ImGui::SameLine();
   bool full = L.mediaFull;
-  if (Toggle("FULLSCREEN", full, ImVec2(170 * s, 46 * s))) {
-    L.mediaFull = !full;
-    platformSetFullscreen(a.mediaWin, L.mediaFull);
-  }
+  if (Toggle("FULLSCREEN", full, ImVec2(170 * s, 46 * s))) mediaWindowToScreen(a, -1, !full);
   if (!a.showLoaded) {
     ImGui::End();
     KeyboardFrame(a);
@@ -1437,7 +1565,7 @@ void MediaWindowUI(App& a) {
   ImGui::BeginChild("##colmid", ImVec2(midW, H));
   ImGui::PopStyleColor();
   {
-    float monH = std::max(160 * s, H * L.mMonH);
+    float monH = std::max(220 * s, H * L.mMonH);
     float clipsH = std::max(140 * s, H - monH - bar);
     Clips(a, clipsH);
     HSplit("##split3", &L.mMonH, H, midW, 0.15f, 0.7f);

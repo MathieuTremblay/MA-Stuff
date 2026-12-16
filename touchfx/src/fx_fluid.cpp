@@ -159,8 +159,35 @@ void main() {
     float d = 1.0 - exp(-h * 2.0);
     float v = 0.5 + 0.5 * sin(h * 22.0);
     t = d * mix(0.45, 1.0, pow(v, 3.0));
-  } else {                   // VORTEX / JET / PULSE
+  } else if (uLook == 12) {  // SILK: bright threads where the density folds (its gradient)
+    float dx = dens(vUv + vec2(uTexel.x, 0.0)) - dens(vUv - vec2(uTexel.x, 0.0));
+    float dy = dens(vUv + vec2(0.0, uTexel.y)) - dens(vUv - vec2(0.0, uTexel.y));
+    float g = length(vec2(dx, dy)) * 9.0;
+    t = clamp(g, 0.0, 1.0) * 0.9 + (1.0 - exp(-h * 1.2)) * 0.25;
+  } else if (uLook == 16) {  // PLASMA: bands moving through it
+    float d = 1.0 - exp(-h * 2.0);
+    float b = 0.5 + 0.5 * sin(h * 34.0 - uTime * 3.0 + vUv.x * 5.0);
+    t = d * mix(0.35, 1.0, b * b);
+    extra = uC2 * pow(b, 16.0) * d * 0.6;
+  } else if (uLook == 17) {  // WATERCOLOUR: soft body, darker drying rim
+    float d = 1.0 - exp(-h * 1.6);
+    float rim = smoothstep(0.03, 0.08, h) * (1.0 - smoothstep(0.08, 0.2, h));
+    t = d * 0.6 + rim * 0.45;
+  } else if (uLook == 18) {  // CHROME: the density as a shiny surface
+    float dx = dens(vUv + vec2(uTexel.x * 2.0, 0.0)) - dens(vUv - vec2(uTexel.x * 2.0, 0.0));
+    float dy = dens(vUv + vec2(0.0, uTexel.y * 2.0)) - dens(vUv - vec2(0.0, uTexel.y * 2.0));
+    vec3 n = normalize(vec3(-dx * 28.0, -dy * 28.0, 1.0));
+    float mask = smoothstep(0.05, 0.15, h);
+    float env = 0.5 + 0.5 * n.y;
+    t = mask * (0.25 + 0.6 * env);
+    vec3 H = normalize(vec3(-0.4, 0.5, 1.0));
+    extra = mix(uC2, vec3(1.0), 0.7) * pow(max(dot(n, H), 0.0), 24.0) * mask * 1.6;
+  } else if (uLook == 20) {  // FIREBALL: like flame, hotter
+    t = pow(1.0 - exp(-h * 2.6), 0.7);
+    extra = mix(uC2, vec3(1.0), 0.5) * pow(t, 5.0);
+  } else {                   // VORTEX / JET / PULSE / CYCLONE / STIR / COMET / RINGS
     t = pow(1.0 - exp(-h * 2.2), 1.15);
+    if (uLook == 15) extra = uC2 * pow(t, 4.0) * 0.6;
   }
   vec3 col = (ramp(t) + extra) * uGain;
   o = vec4(col, clamp(max(col.r, max(col.g, col.b)), 0.0, 1.0));
@@ -230,6 +257,8 @@ class Fluid : public Effect {
       std::vector<Vec3> vels, cols;
       std::vector<Vec2> vpts;  // extra velocity-only pushes (vortex rings, pulse rings)
       std::vector<Vec3> vvels;
+      std::vector<Vec2> rpts;  // extra dye (smoke rings)
+      std::vector<Vec3> rcols;
       float force = mixf(0.6f, 4.0f, s.force) * std::sqrt(c.drive);
       float cyc = c.time * 0.12f * c.speed;  // gradient = colours cycle over time, offset per finger
       for (const Emitter& e : c.live) {
@@ -250,7 +279,32 @@ class Fluid : public Effect {
           cols.push_back(c.color(ct) * amt);
         }
         if (look == FLOOK_JET) vels.back() = vels.back() * 2.2f;
-        if (look == FLOOK_FLAME || look == FLOOK_AURORA) vels.back() = vels.back() * 0.6f;
+        if (look == FLOOK_FLAME || look == FLOOK_AURORA || look == FLOOK_FIREBALL) vels.back() = vels.back() * 0.6f;
+        if (look == FLOOK_COMET) {  // a bright head pushed along the motion
+          vels.back() = vels.back() * 1.8f;
+          cols.back() = cols.back() * 1.6f;
+        }
+        if (look == FLOOK_STIR) {  // only shows when stirred fast
+          float k = std::min(1.f, e.speed * e.speed * 1.5f);
+          cols.back() = cols.back() * k;
+          vels.back() = vels.back() * 1.4f;
+        }
+        // SMOKE RINGS / FIREBALL: a ring of smoke blown out on the beat
+        if ((look == FLOOK_RINGS || look == FLOOK_FIREBALL) && beatHit && int(vpts.size()) + 10 <= kMaxSplats &&
+            int(rpts.size()) + 10 <= kMaxSplats) {
+          float r = mixf(0.015f, 0.05f, s.size);
+          for (int k = 0; k < 10; ++k) {
+            float a = kTau * k / 10.f;
+            Vec2 d(std::cos(a), std::sin(a));
+            Vec2 at = e.pos + Vec2(d.x * r / aspect, d.y * r);
+            float f = simH * force * (look == FLOOK_FIREBALL ? 3.5f : 2.f);
+            vpts.push_back(at);
+            vvels.push_back(Vec3(d.x * f, d.y * f, 0));
+            float k2 = mixf(0.3f, 1.2f, s.intensity);
+            rpts.push_back(at);
+            rcols.push_back(Vec3(k2, k2, k2));
+          }
+        }
         // VORTEX / GALAXY: the liquid winds around each finger (spiral arms)
         if ((look == FLOOK_VORTEX || look == FLOOK_GALAXY) && int(vpts.size()) + 6 <= kMaxSplats) {
           float r = mixf(0.03f, 0.09f, s.size);
@@ -280,7 +334,8 @@ class Fluid : public Effect {
       if (look == FLOOK_JET) radius *= 0.5f;
       fxSplat(vel, aspect, pts, vels, radius * 1.5f);
       if (!vpts.empty()) fxSplat(vel, aspect, vpts, vvels, radius * 1.2f);
-      fxSplat(dye, aspect, pts, cols, radius);
+      fxSplat(dye, aspect, pts, cols, look == FLOOK_COMET ? radius * 0.6f : radius);
+      if (!rpts.empty()) fxSplat(dye, aspect, rpts, rcols, radius * 0.5f);
     }
 
     // ---- simulate ----
@@ -334,8 +389,22 @@ class Fluid : public Effect {
     drawFullscreen();
     vel.swap();
 
+    // CYCLONE: the whole screen turns around the middle
+    if (look == FLOOK_CYCLONE) {
+      std::vector<Vec2> cp;
+      std::vector<Vec3> cv;
+      for (int k = 0; k < 12; ++k) {
+        float a = kTau * k / 12.f + c.time * 0.2f;
+        float r = 0.3f;
+        Vec2 d(std::cos(a), std::sin(a));
+        cp.push_back(Vec2(0.5f + d.x * r / aspect, 0.5f + d.y * r));
+        float f = simH * mixf(0.3f, 1.2f, s.force) * 0.25f;
+        cv.push_back(Vec3(-d.y * f, d.x * f, 0));
+      }
+      fxSplat(vel, aspect, cp, cv, 0.01f);
+    }
     // FLAME / AURORA: the smoke rises
-    if (look == FLOOK_FLAME || look == FLOOK_AURORA) {
+    if (look == FLOOK_FLAME || look == FLOOK_AURORA || look == FLOOK_FIREBALL) {
       vel.write().bind();
       pBuoy.use();
       bindTex(0, vel.read().tex);
@@ -349,7 +418,7 @@ class Fluid : public Effect {
     }
     // fading runs on real time (not the tempo), so slow tempos do not let the smoke build up
     advect(vel, vel.read().tex, dt, 0.25f, tx, ty, realDt, 0.f);
-    float diss = mixf(2.5f, 0.04f, s.trail) * (look == FLOOK_FLAME ? 2.2f : 1.f);
+    float diss = mixf(2.5f, 0.04f, s.trail) * (look == FLOOK_FLAME || look == FLOOK_FIREBALL ? 2.2f : 1.f);
     advect(dye, vel.read().tex, dt, diss, tx, ty, realDt, heat ? mixf(0.6f, 1.6f, s.intensity) : mixf(0.35f, 1.6f, s.intensity));
 
     // ---- display ----

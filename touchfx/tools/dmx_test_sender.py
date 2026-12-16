@@ -160,21 +160,33 @@ def v2_frame(t):
 
 def media_frame(t):
     """TouchFX Media at 101 (TouchFX in Basic at 1 only gets its dimmer up). Steps of 3 s, cycling (or --media=N):
-    0 folder 1 clip 1 as it is; 1 clip 2, scale 50 %, position X +40 %, hue +90;
-    2 clip 1 at 300 % speed, rotated 30 degrees, dimmer 50 %; 3 Control = Stop."""
-    from dmx_media_profile import layout as mlayout
+    0 layer 1: folder 1 clip 1 as it is; 1 layer 1: clip 2, scale 50 %, position X +40 %, hue +90;
+    2 layer 1: clip 1 at 300 % speed, rotated 30 degrees, dimmer 50 %; 3 layer 1 Control = Stop;
+    4 layer 1 clip 1 + layer 2 clip 2 small on the right (layer 1 on top); 5 = 4 + output FX 1 pixelate (dots)."""
+    from dmx_media_profile import layout as mlayout, slot_ranges, OUTFX
     frame = [0] * 512
     put(frame, BASIC, 1, {"DIMMER": 255})  # the TouchFX fixture in Basic at 1: only its dimmer up
-    vals = {"DIMMER": 255, "FOLDER": 1, "CLIP": 1}
-    t = (MEDIA_HOLD * 3 + 1) if MEDIA_HOLD >= 0 else t % 12
+    master = {"MDIMMER": 255}
+    l1 = {"DIMMER": 255, "FOLDER": 1, "CLIP": 1}
+    l2 = {}
+    steps = 6
+    t = (MEDIA_HOLD * 3 + 1) if MEDIA_HOLD >= 0 else t % (3 * steps)
     if 3 <= t < 6:
-        vals.update({"CLIP": 2, "SCALE": 1 + int(0.5 / 4 * 65534), "POSX": 1 + int(0.7 * 65534), "HUE": 1 + int(270 / 360 * 254)})
+        l1.update({"CLIP": 2, "SCALE": 1 + int(0.5 / 4 * 65534), "POSX": 1 + int(0.7 * 65534), "HUE": 1 + int(270 / 360 * 254)})
     elif 6 <= t < 9:
-        vals.update({"SPEED": 1 + int(3 / 4 * 65534), "ROTATION": 1 + int(210 / 360 * 65534), "DIMMER": 128})
+        l1.update({"SPEED": 1 + int(3 / 4 * 65534), "ROTATION": 1 + int(210 / 360 * 65534), "DIMMER": 128})
     elif 9 <= t < 12:
-        vals.update({"CONTROL": 60})
+        l1.update({"CONTROL": 60})
+    elif t >= 12:
+        l1.update({"SCALE": 1 + int(0.6 / 4 * 65534), "POSX": 1 + int(0.3 * 65534)})
+        l2 = {"DIMMER": 255, "FOLDER": 1, "CLIP": 2, "SCALE": 1 + int(0.5 / 4 * 65534), "POSX": 1 + int(0.75 * 65534)}
+        if t >= 15:
+            items = ["Off"] + OUTFX
+            master.update({"FX1_EFFECT": slot_ranges(len(items))[1][0] + 2, "FX1_MODE": slot_ranges(4)[1][0] + 2,
+                           "FX1_AMOUNT": 120})
     lay, _ = mlayout()
-    for c, off in lay:
+    for c, geo, off in lay:
+        vals = master if geo == "Master" else (l1 if geo == "Layer 1" else (l2 if geo == "Layer 2" else {}))
         v = int(vals.get(c[0], 0))
         a = 100 + off
         if c[2] == 2:

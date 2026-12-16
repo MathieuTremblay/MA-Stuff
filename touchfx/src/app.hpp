@@ -132,10 +132,13 @@ struct App {
   bool dmxActive = false;     // data has been received (TouchFX holds the last look if it stops)
   bool dmxPrimed = false;
   // TouchFX Media fixture
-  ClipOverride mediaOv;  // live overrides of the playing clip's settings
-  float mediaDim = 1;    // the media layer's level
-  int dmxMediaLast[32] = {};
-  int dmxMediaTrig = -1;
+  ClipOverride mediaOv[kMediaLayers];  // DMX: live overrides of each layer's clip settings
+  float mediaDim[kMediaLayers] = {1, 1, 1, 1};  // DMX: each layer's dimmer
+  float mediaMaster = 1;                // DMX: the media master dimmer
+  int mediaTarget = 0;                  // MEDIA window: the layer a tapped clip goes to
+  int dmxMediaLast[kMediaLayers][40] = {};
+  int dmxMediaMasterLast[32] = {};
+  int dmxMediaTrig[kMediaLayers] = {-1, -1, -1, -1};
   bool dmxMediaPrimed = false, dmxMediaActive = false;
   int dmxLast[64] = {};
   int dmxLast2[128] = {};      // Full v2
@@ -250,9 +253,10 @@ void applyDmx(App& a, float dt);
 void requestClear(App& a);  // CLEAR button / key
 // Plays a clip on the media layer (puts the media on the BACK layer if nothing shows it yet); the playing clip
 // again = restart.
-void playMediaClip(App& a, const std::string& id);
+void playMediaClip(App& a, const std::string& id, int layer = -1);
+void mediaWindowToScreen(App& a, int display, bool full);  // display -1 = the screen it is on  // -1 = the MEDIA window's target layer
 int dmxFootprint(int mode);
-constexpr int kDmxMediaChannels = 31;  // TouchFX Media fixture (tools/dmx_media_profile.py)
+constexpr int kDmxMediaChannels = 153;  // TouchFX Media fixture (tools/dmx_media_profile.py)
 void rebuildFonts(App& a, float scale);
 namespace ui {
 void MediaWindowUI(App& a);

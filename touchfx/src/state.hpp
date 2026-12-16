@@ -55,14 +55,17 @@ struct Palette {
 // All sliders are 0..1 unless noted. "Centered" sliders use 0.5 as zero.
 // FLUID looks: CLASSIC (coloured dye) and heat looks, coloured by the palette (low, mid, high) by how dense
 enum FluidLook { FLOOK_CLASSIC, FLOOK_INK, FLOOK_SMOKE, FLOOK_FLAME, FLOOK_NEBULA, FLOOK_GALAXY, FLOOK_AURORA,
-                 FLOOK_LAVA, FLOOK_MARBLE, FLOOK_VORTEX, FLOOK_JET, FLOOK_PULSE, FLOOK_COUNT };
+                 FLOOK_LAVA, FLOOK_MARBLE, FLOOK_VORTEX, FLOOK_JET, FLOOK_PULSE,
+                 FLOOK_SILK, FLOOK_CYCLONE, FLOOK_STIR, FLOOK_COMET, FLOOK_PLASMA, FLOOK_WATERCOLOUR, FLOOK_CHROME,
+                 FLOOK_RINGS, FLOOK_FIREBALL, FLOOK_COUNT };
 struct FluidSettings {
   float size = 0.4f, force = 0.5f, swirl = 0.4f, trail = 0.6f, intensity = 0.5f;
   int look = FLOOK_CLASSIC;
 };
 enum ParticleLook { PLOOK_CLASSIC, PLOOK_SPARKLE, PLOOK_STARDUST, PLOOK_BURST, PLOOK_SPARKLER, PLOOK_FOUNTAIN,
                     PLOOK_RAIN, PLOOK_SNOW, PLOOK_EMBERS, PLOOK_FIREFLIES, PLOOK_MAGNET, PLOOK_WARP, PLOOK_SWARM,
-                    PLOOK_COMET, PLOOK_COUNT };
+                    PLOOK_COMET, PLOOK_DUST, PLOOK_METEOR, PLOOK_DANDELION, PLOOK_BLACKHOLE, PLOOK_SUPERNOVA,
+                    PLOOK_BUBBLES, PLOOK_CONFETTI, PLOOK_GLITTER, PLOOK_GALAXY, PLOOK_LIGHTNING, PLOOK_COUNT };
 struct ParticleSettings {
   int look = PLOOK_CLASSIC;
   float amount = 0.6f, size = 0.5f, life = 0.5f, speed = 0.4f, spread = 0.6f;
@@ -95,7 +98,7 @@ struct RippleSettings {
 };
 struct RibbonSettings {
   // (0.9.7: fabric. The names are kept from the painted ribbons so shows still load.)
-  int bands = 3;   // colour stripes across the fabric, 1..6
+  int bands = 1;   // colour stripes along the ribbon, 1..6
   int motion = 0;  // RibbonMotion: FLAG (wide, from a pole) or SILK (a long strand)
   float length = 0.5f, width = 0.5f;
   float wave = 0.45f;   // wind
@@ -226,6 +229,16 @@ struct OutputFxSettings {
   std::vector<OutFxSlot> slots = std::vector<OutFxSlot>(kOutFxSlots);
 };
 
+// The media layers (0.9.8): 4 layers, layer 1 on top. Each plays its own clip.
+enum MediaBlend { MBLEND_NORMAL, MBLEND_ADD, MBLEND_SCREEN, MBLEND_MULTIPLY, MBLEND_COUNT };
+constexpr int kMediaLayers = 4;
+struct MediaLayerState {
+  std::string clip;  // "" = nothing, "@live" = the video input
+  float opacity = 1.f;
+  int blend = MBLEND_NORMAL;
+  bool bypass = false;  // hidden (keeps playing)
+};
+
 struct Look {
   int effect = FX_FLUID;
   FluidSettings fluid;
@@ -258,8 +271,23 @@ struct Look {
   float bpm = 120.0f;
   int speedMult = 2;
   BgLayer bg;
-  std::string mediaClip;  // the clip the media player plays ("" = none, "@live" = the video input)
+  std::string mediaClip;  // before 0.9.8 (one layer): moved into mediaLayers[0] when loaded
+  std::vector<MediaLayerState> mediaLayers = std::vector<MediaLayerState>(kMediaLayers);
   OutputFxSettings outFx;
+  bool playsClip(const std::string& id) const {
+    for (const MediaLayerState& m : mediaLayers)
+      if (!id.empty() && m.clip == id) return true;
+    return false;
+  }
+  bool anyClip() const {
+    for (const MediaLayerState& m : mediaLayers)
+      if (!m.clip.empty()) return true;
+    return false;
+  }
+  void stopClip(const std::string& id) {  // a deleted clip: off every layer
+    for (MediaLayerState& m : mediaLayers)
+      if (m.clip == id) m.clip.clear();
+  }
 };
 
 // Copies the effect settings between a look and a background layer.
@@ -364,8 +392,9 @@ struct LayoutSettings {
   // the MEDIA window (its own window, so TouchFX stays usable): where it was last
   int mediaX = -1, mediaY = -1, mediaW = 1280, mediaH = 800;
   bool mediaFull = false;
+  int mediaDisplay = -1;  // MEDIA window: the screen it goes fullscreen on (-1 = wherever it is)
   // its sections (dragged to resize): files width, settings width, monitors height, places / groups lists
-  float mFilesW = 0.27f, mSetW = 0.24f, mMonH = 0.36f, mNavW = 0.34f, mTreeW = 0.22f;
+  float mFilesW = 0.27f, mSetW = 0.24f, mMonH = 0.4f, mNavW = 0.34f, mTreeW = 0.22f;
   int mFilesView = 0, mClipsView = 0;  // 0 large icons, 1 details
 };
 
